@@ -12,7 +12,15 @@ This document defines the platform design and integration workflows for **Model-
 
 ## 🚀 Welcome, Agent! (Operational Guide)
 
-This repository uses **MXC (Model-X Configuration)** as a type-safe, lightweight, and offline parameters compiler sitting upstream of **Kluctl**. 
+This repository uses **MXC (Model-X Configuration)** as a type-safe, lightweight, and offline parameters compiler sitting upstream of **Kluctl**. MXC is not a configuration management system and does not replace Crossplane or any CM/IaC tool: an application deployment is never just the application — it spans adjacent platform resources (cloud load balancers, databases, DNS) and app-native config files, all cross-referencing the same IPAM, subnets, and domains — and MXC's sole job is compiling that cross-referenced parameter graph into validated inputs for existing deployment engines.
+
+**What MXC is — and is not (30 seconds):** MXC **is** a parameters compiler that releases **each application as an OCI package** — values are written in **each tool's own upstream schema** (e.g. a native `fluxcd:` block, a chart's own `values` schema), and MXC fills in the **boilerplate defaults** that the cluster/location level then extends; released packages are fetchable, extendable, and overridable by other users the same way. MXC **is not** a configuration management system, a Crossplane replacement, a new dialect, or an engine lock-in: ArgoCD↔Flux CD, Terraform↔any IaC — swapping engines never rewrites app definitions.
+
+**The flow you operate:**
+1. **Vendor upstream schemas** (CRDs, chart `values.schema.json`, JSON Schema) so values validate in CUE (`schema-fetch-*` tasks).
+2. **Start from the basic `#App` schema** — or refine your own.
+3. **Assign app schemas as named instances** into `#Location` / `#Cluster` layouts — multi-location, multi-cluster, values cascade down to each app.
+4. **Generate the artifacts**: Terraform variables, Kluctl deployment files, AWS resources, Flux CD resources, ArgoCD resources.
 
 Before editing any configuration file or writing any CUE schemas, you **MUST** read and understand these operational rules and layouts.
 

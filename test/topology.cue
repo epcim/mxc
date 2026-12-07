@@ -2,20 +2,20 @@ package test
 
 import (
 	schema "github.com/epcim/mxc/schema"
+	"github.com/epcim/mxc/schema/mxc"
 )
 
-_kafkaSpec: schema.#AppMxc & {
+_kafkaSpec: mxc.#App & {
 	appName: "kafka"
-	adapter: "kluctl"
 	ports: {}
 	expose: {}
 }
 
-topologyFixture: schema.#Topology & {
+topologyFixture: mxc.#Topology & {
 	apiVersion: "topology.mxc.cue/v1alpha1"
 	kind:       "Topology"
 	name:       "global-infra"
-	platform: {
+	defaults: {
 		env: {
 			GLOBAL_VAR: "true"
 		}
@@ -60,9 +60,8 @@ topologyFixture: schema.#Topology & {
 							}
 							apps: {
 								iot: {
-									esphome: schema.#App & {
+									esphome: mxc.#AppIdentity & {
 										appName: "esphome"
-										adapter: "helm"
 									}
 								}
 							}

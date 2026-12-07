@@ -4,17 +4,19 @@ package helm
 import (
 	"list"
 	"github.com/epcim/mxc/schema"
+	"github.com/epcim/mxc/schema/mxc"
 )
 
 // #AppAdapter handles parameter mapping for standalone Helm apps (with optional Kustomize post-processing).
 #AppAdapter: S=schema.#BaseAppAdapter & {
+	let _effectiveChart = (mxc.#EffectiveHelmChart & {app: S.spec}).chart
+
 	output: {
 		appName: S.spec.appName
-		adapter: S.spec.adapter
 		if S.spec.tags != _|_ {tags: S.spec.tags}
 
-		if S.spec.helmChart != _|_ {
-			helmChart: S.spec.helmChart
+		if _effectiveChart.chartName != _|_ {
+			helmChart: _effectiveChart
 		}
 
 		if S.spec.values != _|_ {
@@ -54,23 +56,26 @@ import (
 
 // #Projection projects a ClusterConfig into flat parameters for Helm apps.
 #Projection: P=schema.#BaseProjection & {
-	let _supported = ["helm", "helm+kustomize"]
+	// AD-042: pass only the cluster-level context an app adapter reads, never
+	// the whole app inventory.
+	let _facet = {
+		clusterName: P.cluster.clusterName
+		environment: P.cluster.environment
+		if P.cluster.domain != _|_ {domain: P.cluster.domain}
+		if P.cluster.network != _|_ {network: {domain: P.cluster.network.domain}}
+		if P.cluster.defaults != _|_ {defaults: P.cluster.defaults}
+		if P.cluster.env != _|_ {env: P.cluster.env}
+	}
 
-	// Filter and project apps configured with adapter: "helm" (or list containing "helm")
+	// Every app is rendered. Applicability is adapter-owned (AD-041): an app
+	// declares payload, never an engine.
 	apps: {
 		for catKey, catApps in P.cluster.apps {
 			for appKey, appSpec in catApps {
-				let _adapterList = [
-					if (appSpec.adapter & string) != _|_ {[appSpec.adapter]},
-					if (appSpec.adapter & [...string]) != _|_ {appSpec.adapter},
-					["kluctl"],
-				][0]
-				if len([for a in _adapterList if list.Contains(_supported, a) {a}]) > 0 {
-					"\(appSpec.appName)": (#AppAdapter & {
-						"spec":    appSpec
-						"cluster": P.cluster
-					}).output
-				}
+				"\(appSpec.appName)": (#AppAdapter & {
+					"spec":    appSpec
+					"cluster": _facet
+				}).output
 			}
 		}
 	}

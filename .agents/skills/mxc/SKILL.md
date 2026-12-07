@@ -7,7 +7,15 @@
 
 ## 🚀 Welcome, Agent!
 
-This repository uses **MXC (Model-X Configuration)** as a type-safe, lightweight, and offline parameters compiler sitting upstream of **Kluctl**. 
+This repository uses **MXC (Model-X Configuration)** as a type-safe, lightweight, and offline parameters compiler sitting upstream of **Kluctl**. MXC is not a configuration management system and does not replace Crossplane or any CM/IaC tool: an application deployment is never just the application — it spans adjacent platform resources (cloud load balancers, databases, DNS) and app-native config files, all cross-referencing the same IPAM, subnets, and domains — and MXC's sole job is compiling that cross-referenced parameter graph into validated inputs for existing deployment engines.
+
+**What MXC is — and is not (30 seconds):** MXC **is** a parameters compiler that releases **each application as an OCI package** — values are written in **each tool's own upstream schema** (e.g. a native `fluxcd:` block, a chart's own `values` schema), and MXC fills in the **boilerplate defaults** that the cluster/location level then extends; released packages are fetchable, extendable, and overridable by other users the same way. MXC **is not** a configuration management system, a Crossplane replacement, a new dialect, or an engine lock-in: ArgoCD↔Flux CD, Terraform↔any IaC — swapping engines never rewrites app definitions.
+
+**The flow you operate:**
+1. **Vendor upstream schemas** (CRDs, chart `values.schema.json`, JSON Schema) so values validate in CUE (`schema-fetch-*` tasks).
+2. **Start from the basic `#App` schema** — or refine your own.
+3. **Assign app schemas as named instances** into `#Location` / `#Cluster` layouts — multi-location, multi-cluster, values cascade down to each app.
+4. **Generate the artifacts**: Terraform variables, Kluctl deployment files, AWS resources, Flux CD resources, ArgoCD resources.
 
 Before editing any configuration file or writing any CUE schemas, you **MUST** read and understand these operational rules and layouts.
 
@@ -235,6 +243,14 @@ When refactoring schema-level fields or parameters in the core compiler schema (
 
 This ensures zero compilation or parameter-rendering disruption across target platforms during major refactoring efforts.
 
+### Principle 15: Every New Feature/Schema MUST Be Validated Against `mxc/demo`
+Any implementation under `mxc/` (schema, adapter, projection, or compiler change) MUST be validated against the self-contained example clusters in `mxc/demo/` — and every new feature or schema MUST add its structure there as well, so it stays covered by the future test suite.
+
+* **Rule**: When you add or modify a schema, adapter, or projection under `mxc/module/`, you MUST also add a matching usage (fixture, app, or projection consumer) under `mxc/demo/` (e.g. `demo/cluster-standalone/`, `demo/cluster-flux/`, `demo/cluster-homelab/`, `demo/topology-multicloud/`). The examples are the offline, zero-dependency regression surface for `just mxc::validate` — if a feature has no example, it has no automated coverage.
+* **Validation gate**: Run `just mxc::validate` (which now validates a local cluster dir or falls back to `demo/cluster-standalone` / `mxc-clusters/test` for CI) and `just mxc::export` after every change. Both must pass with exit code 0.
+* **Why**: `mxc/demo/` is the contract that proves the compiler works without `mxc-library` or a live cluster. A feature that only exists in a real cluster directory (e.g. `mxc-clusters/*`) is not testable in CI and will rot silently.
+* **Scope note**: `mxc-library/` stacks are validated through the examples too — when a stack depends on a new core schema surface, add the corresponding example fixture so the dependency is exercised.
+
 ---
 
 ## 📥 Schema Acquisition & Storage Workflows
@@ -302,3 +318,4 @@ Run through this before finishing any edit that touches an `mxc-library/stacks/*
 1. **Verify Compilation:** Ensure `just mxc::validate` and `just mxc::export` run in milliseconds with zero warnings and exit with **code 0**.
 2. **Review Output:** Run `just mxc::export` and visually inspect that all default container ports are resolved, FQDNs are properly computed, and storage classes are correctly assigned.
 3. **Never Manual Edit vars.yml:** If you need to change a port, volume, or IP, update it in the **CUE input source files** (`cluster-home-mxc/vars-env.cue` or schemas), then run `just mxc::export` to regenerate the output. Do not edit `cluster-home-mxc/vars.yml` directly.
+4. **Examples coverage (Principle 15):** If you changed any schema, adapter, or projection under `mxc/module/`, confirm the new structure is exercised by a fixture under `mxc/demo/`. No new feature ships without an example proving it. If you did not touch `mxc/module/`, this check is N/A.

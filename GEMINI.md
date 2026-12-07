@@ -8,7 +8,15 @@
 
 ## 🚀 Welcome, Gemini Agent!
 
-This repository uses **MXC (Model-X Configuration)** as a type-safe, lightweight, and offline parameters compiler sitting upstream of **Kluctl**. 
+This repository uses **MXC (Model-X Configuration)** as a type-safe, lightweight, and offline parameters compiler sitting upstream of **Kluctl**. MXC is not a configuration management system and does not replace Crossplane or any CM/IaC tool: an application deployment is never just the application — it spans adjacent platform resources (cloud load balancers, databases, DNS) and app-native config files, all cross-referencing the same IPAM, subnets, and domains — and MXC's sole job is compiling that cross-referenced parameter graph into validated inputs for existing deployment engines.
+
+**What MXC is — and is not (30 seconds):** MXC **is** a parameters compiler that releases **each application as an OCI package** — values are written in **each tool's own upstream schema** (e.g. a native `fluxcd:` block, a chart's own `values` schema), and MXC fills in the **boilerplate defaults** that the cluster/location level then extends; released packages are fetchable, extendable, and overridable by other users the same way. MXC **is not** a configuration management system, a Crossplane replacement, a new dialect, or an engine lock-in: ArgoCD↔Flux CD, Terraform↔any IaC — swapping engines never rewrites app definitions.
+
+**The flow you operate:**
+1. **Vendor upstream schemas** (CRDs, chart `values.schema.json`, JSON Schema) so values validate in CUE (`schema-fetch-*` tasks).
+2. **Start from the basic `#App` schema** — or refine your own.
+3. **Assign app schemas as named instances** into `#Location` / `#Cluster` layouts — multi-location, multi-cluster, values cascade down to each app.
+4. **Generate the artifacts**: Terraform variables, Kluctl deployment files, AWS resources, Flux CD resources, ArgoCD resources.
 
 As a Gemini agent, you possess an exceptional understanding of **CUE Lang**'s logical unification merges, constraints, and strict mathematical schemas. Use these strengths to enforce flawless type-safety across the repository.
 
@@ -20,14 +28,16 @@ All MXC configurations are self-contained inside the workspace directory:
 
 ```text
 mxc (as repo)
++-- cue.mod/
+│   +-- registry.cue           # OCI module registry mappings (CUE_REGISTRY)
 +-- module/                    # Publishable github.com/epcim/mxc module
 │   +-- cue.mod/               # CUE module metadata (github.com/epcim/mxc)
 │   +-- schema/                # Central, tool-agnostic validation rules
-│   │   +-- apps.cue           # Workload intent schema (#App, #AppMxc)
-│   │   +-- cluster.cue        # Compute boundaries & facets (#Cluster, #WithKube, #WithNetwork)
-│   │   +-- platform.cue       # Platform primitive (#Platform) & profiles re-export
+│   │   +-- apps.cue           # Workload intent schema (#App, #App)
+│   │   +-- cluster.cue        # Compute boundaries & facets (#Cluster, #Network, #KubeSpec)
+│   │   +-- defaults.cue       # Platform primitive (#Defaults) & profiles re-export
 │   │   +-- platforms/         # Pure platform execution schemas (k8s, compose, aws, k0rdent)
-│   │   +-- mxc/               # MXC reference profile & container facets (#ImageSpec, #KubeSpec, #PlatformMxc)
+│   │   +-- mxc/               # MXC reference profile & container facets (#ImageSpec, #KubeSpec, #DefaultsMxc)
 │   │   +-- adapter.cue        # Decoupled output adapter interface (#Adapter)
 │   │
 │   +-- adapters/              # Platform Output Adapters (AD-003)
@@ -35,8 +45,16 @@ mxc (as repo)
 │       +-- kluctl/            # Generic Kluctl render manifests & overlays
 │       +-- kustomize/         # Direct Kustomize manifest injections
 │
++-- examples/                  # Tested, runnable cluster configurations
+│   +-- cluster-standalone/    # Zero-dependency, self-contained reference
+│   +-- cluster-homelab/       # Microk8s/kwok reference
+│
 +-- mxc.just                   # Self-contained task-runner module
 ```
+
+> [!IMPORTANT]
+> **Strict Root CUE Hygiene**: NEVER place loose `.cue` files in the repository root (`mxc/`).
+> Tool or registry configuration files must live under `cue.mod/` (e.g. `cue.mod/registry.cue`) or `.config/cue/`, or use a leading underscore `_` to be ignored by package discovery.
 
 ---
 
@@ -45,8 +63,8 @@ mxc (as repo)
 Never run raw shell hacks. Always use the nested, parameterizable `just` task namespace:
 
 ```bash
-# 1. Validate all schemas & values against type constraints
-just mxc::validate
+# 1. Validate schemas & test export (falls back to demo/cluster-standalone if TARGET is '.')
+just mxc::validate [TARGET]
 
 # 2. Compile and output flat parameters (vars.yml) to stdout for a specific cluster
 just mxc::export cluster-home-mxc
@@ -60,8 +78,8 @@ just mxc::schema-export
 ## 🎨 Design Principles for Gemini Authors
 
 ### 1. Separate Workload Intent from Cluster Reality
-* **Workload Spec (`apps.cue` / `#AppMxc`):** Focuses strictly on abstract developer requests (`expose: http: target: "ingress"`, storage sizes). Never leak internal container ports, VIPs, or physical subnets/domain suffixes here.
-* **Infrastructure Spec (`cluster.cue` / `#WithNetwork` & `#WithKube`):** Maps logical intents to physical cluster capabilities (injecting `storageClass: "longhorn"`, base domains `example.com`, MetalLB IP pools, and VIP allocations). `#WithNetwork` keeps physical IPAM configurations isolated at the cluster boundary.
+* **Workload Spec (`apps.cue` / `#App`):** Focuses strictly on abstract developer requests (`expose: http: target: "ingress"`, storage sizes). Never leak internal container ports, VIPs, or physical subnets/domain suffixes here.
+* **Infrastructure Spec (`cluster.cue` / `#Network` & `#KubeSpec`):** Maps logical intents to physical cluster capabilities (injecting `storageClass: "longhorn"`, base domains `example.com`, MetalLB IP pools, and VIP allocations). `#Network` keeps physical IPAM configurations isolated at the cluster boundary.
 
 ### 2. Standardizing API Endpoints (The API vs Port Isolation Rule)
 Never hardcode protocol-specific transport ports (such as SSH running on port 2222) inside standard REST API endpoints (like `RENOVATE_ENDPOINT`).
@@ -126,44 +144,44 @@ This ensures zero compilation or parameter-rendering disruption across target pl
 
 When upgrading older cluster configurations, library stacks, or adapter projections, follow this agent migration playbook:
 
-### 1. Workload Declarations (`apps.cue`): `#AppCore` ➔ `#AppMxc`
-* **Change**: `#AppCore` is superseded by `#AppMxc` (unification of pristine `#App` with container intent facets `mxc.#AppSpec`).
+### 1. Workload Declarations (`apps.cue`): `#AppCore` ➔ `#App`
+* **Change**: `#AppCore` is superseded by `#App` (unification of pristine `#App` with container intent facets `mxc.#AppSpec`).
 * **Migration**:
   ```cue
   // Before:
   my_app: schema.#AppCore & { ... }
   // After:
-  my_app: schema.#AppMxc & { ... }
+  my_app: schema.#App & { ... }
   ```
 
-### 2. Cluster Descriptors (`globals.cue` / `vars-env.cue`): `#ClusterConfig` / `#Cluster & #WithPlatform` ➔ `#ClusterMxc`
-* **Change**: Cluster definitions use `#ClusterMxc` (`#Cluster & mxc.#WithNetwork & #WithApps`). Platform profiles (`#PlatformMxc` or `#PlatformMxcLab`) are placed directly under `cluster.platform`.
+### 2. Cluster Descriptors (`globals.cue` / `vars-env.cue`): `#ClusterConfig` / `#Cluster & #WithPlatform` ➔ `#Cluster`
+* **Change**: Cluster definitions use `#Cluster`; `network?` and `apps?` are optional fields of that one type. Platform profiles (`#DefaultsMxc` or `#DefaultsMxcLab`) are placed directly under `cluster.defaults`.
 * **Migration**:
   ```cue
   // Before:
   C=cluster: schema.#Cluster & schema.#WithPlatform & {
-      platform: schema.#PlatformMxcLab & { ... }
+      platform: schema.#DefaultsMxcLab & { ... }
   }
   // After:
-  C=cluster: schema.#ClusterMxc & {
-      platform: schema.#PlatformMxcLab & { ... }
+  C=cluster: mxc.#Cluster & {
+      platform: schema.#DefaultsMxcLab & { ... }
   }
   ```
 
-### 3. Storage Adapters (`fixtures.cue`): `#Storage.appSpec` ➔ `schema.#AppMxc`
-* **Change**: Pristine `#App` is agnostic and does not declare container storage. Adapters evaluating storage volumes must type their input as `schema.#AppMxc` (or `mxc.#AppSpec`).
+### 3. Storage Adapters (`fixtures.cue`): `#Storage.appSpec` ➔ `schema.#App`
+* **Change**: Pristine `#App` is agnostic and does not declare container storage. Adapters evaluating storage volumes must type their input as `schema.#App` (or `mxc.#AppSpec`).
 * **Migration**:
   ```cue
   // In adapter fixtures.cue:
   #Storage: {
-      appSpec: schema.#AppMxc
+      appSpec: schema.#App
       ...
   }
   ```
 
-### 4. Fleet Management: Standalone (`#ClusterMxc`) vs. Hierarchical Topology (`#Topology`)
-* **Change**: Multi-cluster, multi-region cloud (AWS/GCP), and edge sites use `schema.#Topology` and recursive `schema.#Location` blocks (see `docs/topology.md` and `examples/topology-multicloud/`).
-* **Migration**: Standalone clusters remain direct `#ClusterMxc` without dummy topology wrappers; fleet setups wrap locations under `topology: schema.#Topology & { ... }`.
+### 4. Fleet Management: Standalone (`#Cluster`) vs. Hierarchical Topology (`#Topology`)
+* **Change**: Multi-cluster, multi-region cloud (AWS/GCP), and edge sites use `schema.#Topology` and recursive `schema.#Location` blocks (see `docs/topology.md` and `demo/topology-multicloud/`).
+* **Migration**: Standalone clusters remain direct `#Cluster` without dummy topology wrappers; fleet setups wrap locations under `topology: schema.#Topology & { ... }`.
 
 ### 5. Automated Agent Migration Skill
 For automated agent-driven upgrades across repositories, refer to the local migration skill at:

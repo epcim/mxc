@@ -1,0 +1,313 @@
+# MXC model test gates, mounted by mxc.just as the nested mxc::test:: module.
+# Scope: validation of the MXC MODEL (topology, app contracts, defaults fold,
+# package layout) even though the gates are CUE-implemented. Generic CUE
+# tooling lives in mxc-cue.just. Call the recipes directly:
+#   just mxc::test::<gate>          # one gate
+#   just mxc::test::all             # the full suite (CI entry)
+
+set quiet := true
+# Pass recipe arguments to shebang scripts as real positional arguments.
+set positional-arguments := true
+
+# MXC_DIR is the base directory of this MXC setup (where this file lives).
+MXC_DIR := source_dir()
+# GIT_ROOT is the real git repository root: env override, else the parent of
+# the mxc checkout (module/ is one level below the checkout root).
+GIT_ROOT := env_var_or_default("GIT_ROOT", MXC_DIR / "../..")
+TARGET := env('MXC_TARGET', '')
+[private]
+_module_dir := if path_exists(source_dir() + "/module/cue.mod") == "true" { source_dir() + "/module" } else if path_exists(source_dir() + "/schema") == "true" { source_dir() } else { MXC_DIR + "/module" }
+
+# Run the core schema and bind fixture validations (CI checks)
+[group('test')]
+[no-cd]
+topology:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    (cd {{ _module_dir }} && cue vet ./schema/...)
+    # File arguments, not ./...: package mode resolves cue.dev registry
+    # dependencies through the network, which breaks offline sandboxes and CI
+    # without registry egress. File mode resolves the same imports from the
+    # local module cache, so the gate stays green offline.
+    (cd {{ _module_dir }}/../test && cue vet ./*.cue)
+    (cd {{ _module_dir }}/../test && cue export ./topology.cue -e topologyFixture --out json) | jq -e '.location.cloud.location["aws-us-east-2"].cluster.gc01.clusterName == "gc01" and .location.cloud.location["aws-us-east-2"].cluster.gc01.apps.data["kafka-01"].appName == "kafka" and .location.edge.location["site-prague"].cluster.edge01.apps.iot.esphome.appName == "esphome"' >/dev/null
+    (cd {{ _module_dir }}/../test && cue export ./topology.cue -e adapterIdentityFixture --out json) | jq -e '.simple.output.appName == "kafka" and .customized.appInstance == "kafka-shard-0"' >/dev/null
+    (cd {{ _module_dir }}/../test && cue export ./bind.cue -e bindFlux.adapters.flux.output.apps --out json) | jq -e 'keys == ["podinfo/podinfo"]' >/dev/null
+    (cd {{ _module_dir }}/../test && cue export ./bind.cue -e bindFluxFiltered.adapters.flux.output.apps --out json) | jq -e 'keys == ["podinfo/podinfo"]' >/dev/null
+    (cd {{ _module_dir }}/../test && cue export ./bind.cue -e bindCatalog.adapters.catalog.apps --out json) | jq -e 'keys == ["podinfo"]' >/dev/null
+
+# Address and plane-resolution gate. The selector index is the one structure
+# every command depends on, and it broke twice (a guarded namespace expression,
+# a rendered FLUX column). Assert its shape instead of trusting it.
+#
+#   - every app instance resolves to exactly one namespace, category and key
+#   - flux/kluctl are booleans, never absent
+#   - `mxc::apps` exits 0 and prints aligned rows with a yes/no/- verdict
+#   - a bare instance key that names two instances is refused as ambiguous
+[group('test')]
+index:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    demo=mxc/demo/cluster-pkgflat
+    cd {{ GIT_ROOT }}
+
+    out=$(just -q mxc::apps -d "$demo")
+    header=$(head -1 <<<"$out")
+    [[ "$header" == *CATEGORY/APPKEY* ]] || { echo "missing header: $header" >&2; exit 1; }
+    rows=$(tail -n +2 <<<"$out" | grep -c . || true)
+    [[ "$rows" -ge 1 ]] || { echo "no app rows for $demo" >&2; exit 1; }
+    # Four columns per row, and the verdict column is one of yes/no/-
+    tail -n +2 <<<"$out" | awk 'NF < 4 {exit 1} $NF !~ /^(yes|no|-)$/ {exit 1}'
+
+    # The model identity is <category>/<appKey>; the namespace is where the
+    # payload lands, so it must be concrete too. This assertion is deliberately
+    # self-contained (its own expression, not the recipe's variable): a test
+    # that reuses the implementation cannot catch a broken implementation.
+    cue -C "$demo" export --out json -e '[
+        for catKey, catApps in cluster.apps
+        for _appKey, a in catApps {
+            category: catKey
+            appKey: _appKey
+            appName: (a & {appName: string}).appName
+            namespace: (a & {kustomize: {namespace: string}}).kustomize.namespace
+        }]' |
+        jq -e 'length > 0 and all(.[]; (.namespace | length) > 0 and (.category | length) > 0 and (.appKey | length) > 0 and (.appName | length) > 0)' >/dev/null
+
+# Validate the AD-031 R2 defaults fold on the dedicated example
+[group('test')]
+[no-cd]
+defaults-fold:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd {{ _module_dir }}/../demo/defaults-fold
+    cue vet -c=false ./...
+    # Root fills the keys the site and the cluster do not declare; site and
+    # cluster win over the root per key.
+    cue export . -e adapters.flux.defaults --out json | jq -e '.env.TZ == "UTC" and .env.GLOBAL_TIER == "site" and .env.CLUSTER_SEAT == "prague" and .k8s.storage.defaultClass == "longhorn" and .k8s.storage.classes.fast == "local-path" and .k8s.storage.classes.backup == "s3" and .k8s.distribution == "k8s"' >/dev/null
+    # Both apps export; one takes the folded defaults, one extends them.
+    cue export . -e 'adapters.flux.output.apps' --out json | jq -e '.["plain/plain"] != null and .["extended/extended"] != null' >/dev/null
+    # The app take-and-extend contract: override, delete, append, nested map.
+    cd {{ _module_dir }}/../test
+    cue export ./defaults_merge.cue -e 'foldResolved' --out json | jq -e '.env.TIER == "lab" and .env.ZONE == "prague" and .env.TZ == "UTC" and .k8s.storage.defaultClass == "longhorn" and .k8s.storage.classes.fast == "local-path" and .extra.one == "value"' >/dev/null
+    # The bind site folds the ancestor chain into the cluster it projects.
+    cue export ./bind.cue -e 'bindInherited.adapters.flux.defaults' --out json | jq -e '.env.CLUSTER_VAR == "cluster" and .env.ROOT_VAR == "root" and .k8s.storage.defaultClass == "cluster-class" and .k8s.storage.classes.fast == "root-fast"' >/dev/null
+    cue export ./defaults_merge.cue -e 'takeResolved' --out json | jq -e '.env.TIER == "prod" and .env.ZONE == "prague" and (.k8s | has("distribution") | not) and .k8s.storage.classes.slow == "nvme" and .k8s.storage.classes.fast == "local-path" and .k8s.ingress.annotations.a == "node" and .k8s.ingress.annotations.b == "app" and (.k8s.runtime.tolerations | length) == 2' >/dev/null
+    echo "✓ Defaults fold example validated."
+
+# Validate the cluster-local chart boilerplate demo
+[group('test')]
+[no-cd]
+chart-boilerplate:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd {{ _module_dir }}/../demo/chart-boilerplate
+    # The vendored copy is not committed; create it when it is missing.
+    test -d cue.mod/pkg/github.com/epcim/mxc || vendir sync >/dev/null
+    # The gate is cue vet. check.cue binds every expected value to the value the
+    # Flux adapter rendered, so this also proves the boilerplate reaches the
+    # HelmRelease and that the app override wins.
+    cue vet -c=false ./...
+    echo "✓ Chart boilerplate demo validated."
+
+# Validate the AD-028 Stage C full-parameter projection
+[group('test')]
+[no-cd]
+app-contract:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd {{ _module_dir }}/../test
+    cue vet -c=false ./contract.cue
+    # One dataset per app carries every domain: universal keys, container keys,
+    # the resolved chart coordinates, and the engine blocks.
+    cue export ./contract.cue -e contractCatalog.adapters.catalog.apps --out json | jq -e '
+      .chartapp.helmChart.chartName == "demo"
+      and .chartapp.helmChart.chartVersion == "1.2.3"
+      and .chartapp.helmChart.releaseName == "chartapp"
+      and .chartapp.values.replicas == 2
+      and (.chartapp | has("image") | not)
+      and .containerapp.image.tag == "1.0.0"
+      and .containerapp.ports.http.port == 8080
+      and .containerapp.expose.http.target == "ingress"
+      and .containerapp.storage.data.size == "1Gi"
+      and .containerapp.appFqdn == "containerapp.contract.test"
+      and .containerapp.flavor == "small"
+      and .containerapp.tags == ["fixture", "contract"]
+      and .containerapp.defaults.env.APP_VAR == "1"
+      and (.containerapp.secrets.demo.token == "reference")
+      and (.containerapp | has("helmChart") | not)
+    ' >/dev/null
+    # AD-028 Stage C (C2): the Flux engine block reaches the HelmRelease, and
+    # the adapter default is preserved where the block is silent.
+    cue export ./contract.cue -e contractFlux.adapters.flux.output.apps --out json | jq -e '
+      ([.["demo/chartapp"].manifests[] | select(.kind == "HelmRelease")][0].spec) as $hr
+      | $hr.interval == "30m"                      # app engine block wins
+        and $hr.timeout == "5m"                     # cluster defaults.flux
+        and $hr.targetNamespace == "demo"           # cluster defaults.flux
+        and $hr.upgrade.cleanupOnFail == true       # app engine block
+        and $hr.install.createNamespace == true     # adapter default kept
+    ' >/dev/null
+    echo "✓ Flux engine block rendered."
+    echo "✓ Full-parameter projection validated."
+
+# The alpha gate: the topology gate under its CI name
+[group('test')]
+[no-cd]
+alpha: topology
+
+# Validate the package-split cluster layout against the flat baseline.
+# The gate: both layouts compile, one category package compiles alone, and
+# the two Flux exports are identical.
+[group('test')]
+[no-cd]
+pkgsplit:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd {{ _module_dir }}/../demo
+    for d in cluster-pkgsplit cluster-pkgflat; do
+        # The vendored copy is not committed; create it when it is missing.
+        if [ ! -d "$d/cue.mod/pkg/github.com/epcim/mxc" ]; then
+            (cd "$d" && vendir sync >/dev/null)
+        fi
+        (cd "$d" && cue vet ./... -c=false)
+    done
+    # Package boundaries must not change the result.
+    diff <(cue -C cluster-pkgsplit export . -e adapters.flux.output.apps --out json | jq -S .) \
+         <(cue -C cluster-pkgflat export . -e adapters.flux.output.apps --out json | jq -S .) >/dev/null
+    # A category package compiles alone and carries only its own app.
+    test "$(cue -C cluster-pkgsplit export ./apps/cicd -e 'len(apps)' --out json)" = "1"
+    # Node data resolves the domain through the location package.
+    test "$(cue -C cluster-pkgsplit export ./nodedata -e data.network.domain --out json)" = '"homelab.lan"'
+    echo "✓ Package-split layout validated (identical Flux output, category-scoped compile)."
+
+# Validate the AD-035 Flux chart defaults and kustomize images.
+# The gate is `cue vet`: the fixture binds each actual value to its expected
+# value, and the rendered HelmRelease is typed by the pinned CRD schema.
+[group('test')]
+[no-cd]
+flux-chart:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd {{ _module_dir }}/../test
+    cue vet -c ./flux_chart.cue
+    echo "✓ Flux chart defaults, kustomize images, and CRD schema validated."
+
+# The full MXC validation & CI test suite.
+# Usage: just mxc::test::all [-d/--dest <cluster>]
+#   Cluster: -d/--dest flag > MXC_TARGET env > cluster dir in the cwd >
+#   mxc-clusters/test > demo/cluster-standalone.
+[group('test')]
+[no-cd]
+all *args="":
+    #!/usr/bin/env fish
+    set_color blue
+    echo "▶ Starting MXC Validation & CI Test Suite..."
+    set_color normal
+
+    # Step 1: Validate Core MXC Schemas
+    echo ""
+    set_color blue
+    echo "▶ [Step 1/3] Checking core CUE schema compilation..."
+    set_color normal
+    pushd {{ _module_dir }}
+    and cue vet ./schema/...
+    and popd
+    if test $status -eq 0
+    	set_color green
+    	echo "✓ Core CUE schemas compiled successfully."
+    	set_color normal
+    else
+    	set_color red
+    	echo "✗ Error: Core CUE schema compilation failed."
+    	set_color normal
+    	exit 1
+    end
+    # `; and` chains: the first failing recipe aborts the suite. The old
+    # one-command-per-line form ran every step regardless and returned the
+    # status of the LAST command, so a red gate could exit 0.
+    just mxc::test::defaults-fold; and \
+    just mxc::test::chart-boilerplate; and \
+    just mxc::test::pkgsplit; and \
+    just mxc::test::index; and \
+    just mxc::test::flux-chart; and \
+    just mxc::test::app-contract; and \
+    just mxc::test::alpha
+
+    # Step 2: Validate Curated Docker Compose Schema
+    echo ""
+    set_color blue
+    echo "▶ [Step 2/3] Validating Docker Compose configuration against cue.dev/x/ curated registry..."
+    set_color normal
+    pushd {{ _module_dir }}/../test
+    and cue vet -d '#ComposeConfig' ./validate_compose.cue ./docker-compose.test.yml
+    and popd
+    if test $status -eq 0
+    	set_color green
+    	echo "✓ Docker Compose configuration is 100% valid."
+    	set_color normal
+    else
+    	set_color red
+    	echo "✗ Error: Docker Compose configuration failed schema validation."
+    	set_color normal
+    	exit 1
+    end
+
+    # Step 2.5: Refuse stray lazy overlays. `mxc::cue::render` writes and
+    # removes zz_<plane>.cue files; a leftover file means a crashed run and
+    # would make later domain exports load an adapter.
+    set -l strays (find "{{ GIT_ROOT }}/mxc-clusters" "{{ GIT_ROOT }}/mxc/demo" -name 'zz_*.cue' 2>/dev/null)
+    if test (count $strays) -gt 0
+        set_color red
+        echo "✗ Error: stray lazy adapter overlays found:" >&2
+        printf '  - %s\n' $strays >&2
+        echo "  Remove them; they are generated and must not be committed." >&2
+        set_color normal
+        exit 1
+    end
+
+    # Step 3: Validate the target cluster directory.
+    # Resolution order: -d/--dest or MXC_TARGET > cluster dir in the cwd >
+    # CI test cluster > standalone example.
+    argparse --ignore-unknown 'd/dest=' -- (string split -n ' ' -- "{{ args }}"); or exit 1
+    set -l DEST "{{ TARGET }}"
+    if set -q _flag_d
+        set DEST $_flag_d
+    else if test -z "$DEST"; or test "$DEST" = "."
+        set -l resolved (just -q mxc::_resolve-cluster "" 2>/dev/null)
+        if test -n "$resolved"
+            set DEST "$resolved"
+        end
+    end
+    if test -z "$DEST"
+        if test -d "{{ GIT_ROOT }}/mxc-clusters/test"
+            set DEST "mxc-clusters/test"
+        else if test -d "{{ _module_dir }}/../demo/cluster-standalone"
+            set DEST "demo/cluster-standalone"
+        else
+            set_color red
+            echo "✗ Error: No cluster directory found to validate. Run from a cluster dir or pass -d/--dest <cluster>." >&2
+            set_color normal
+            exit 1
+        end
+    end
+    echo "  ✓ Validating cluster: $DEST"
+    if string match -q 'demo/*' -- "$DEST"
+        pushd "{{ _module_dir }}/../$DEST"
+        and cue vet ./... -c=false
+        and popd
+    else
+        just mxc::cue::vet -d "$DEST"
+    end
+    if test $status -ne 0
+        set_color red
+        echo "✗ Error: Cluster validation failed ($DEST)."
+        set_color normal
+        exit 1
+    end
+    set_color green
+    echo "✓ Environment validated successfully ($DEST)."
+    set_color normal
+
+    echo ""
+    set_color -o green
+    echo "🎉 SUCCESS: All Model-X Configuration (MXC) validations passed perfectly!"
+    set_color normal

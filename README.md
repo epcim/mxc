@@ -1,15 +1,67 @@
 # Model X Configuration (MXC)
 
-This project is attempt for flexible, declarative concept of configuration managemen (of any kind) with CUE lang.
+**MXC** is an open-ended project, built while it is being used: a declarative, type-safe **parameters compiler** in CUE lang. Its unit is the **application package** — an application, or a set of microservices forming one, with its instances — bundling every definition needed to deploy, instantiate, and configure it. Only the wrapper is MXC-custom; the resources inside are upstream schemas and formats, or pieces of them. The CI/CD is generated from the package, and MXC tooling helps you orchestrate, publish, and use these packages within your CI/CD systems. It is **not** a configuration management system, and it replaces nothing — not Crossplane, not Helm, not Kustomize.
 You can be 100% sure there is a human behind core concepts design and code reviews.
 
 _(By following further, please acknowledge you have been warned that rest of the README and DOCS are written by agents)._
 
-MXC is a declarative, type-safe, and compile-time-validated platform configuration engine. It separates abstract developer **logical intent** from physical **runtime deployment engines** (such as Kluctl, Kustomize, and Helm).
+---
+
+## ⚡ What MXC Is — and Is Not
+
+*(Thirty seconds of reading. Then try it before you judge it.)*
+
+| MXC **is** ✅ | MXC **is not** ❌ |
+|---|---|
+| A compiler that releases **each application as an OCI package**. Once released, other users fetch it, use it, extend it, and override it — the same way you built it. | A configuration management system — nor a Crossplane / resource-definition replacement. |
+| **Generic**: values are written in **each tool's own upstream schema**. An app can carry a `fluxcd:` block that fully follows the Flux CD upstream schema; a chart's values follow that chart's official schema. | Just a bundle of Helm values or Kubernetes manifests — and never a new dialect of anything. |
+| **Boilerplate-free**: you never hand-write every line of a HelmRelease. MXC brings the defaults into the app, and the cluster/location level extends them (storage class, ingress, network…). | An engine lock-in: ArgoCD today, Flux CD tomorrow; Terraform for AWS today, something else the day after — swapping engines never rewrites your app definitions. |
+
+**The flow, in four lines** — a practical example you can use directly in your own development:
+
+1. **Vendor upstream schemas**: MXC's tooling fetches them (CRDs, chart `values.schema.json`, JSON Schema) so your values validate against them in CUE.
+2. **Start from the basic `#App` schema** — or refine your own.
+3. **Assign application schemas as named instances** into `#Location` / `#Cluster` layouts: multi-location, multi-cluster architectures, with values cascading down to each app's needs.
+4. **Generate the actual artifacts**: Terraform variables, Kluctl deployment files, AWS resources, Flux CD resources, ArgoCD resources — and more.
+
+**What MXC is:** an open-ended project, built while it is being used. The unit is the **application package**: an application — or a set of microservices forming one — together with its instances, bundling every definition needed to deploy, instantiate, and configure it. Only the wrapper is MXC-custom; the resources inside are upstream schemas and formats, or pieces of them. The CI/CD is generated from the package, and MXC tooling then helps you orchestrate, publish, and use these packages within your CI/CD systems.
+
+---
+
+## 🧭 The Moto
+
+*(Yes, the word is normally "motto". MXC spells it "moto" — Italian for **motion**: configuration in motion, from intent, to kernel, to artifacts. Also one letter shorter, which at this code size matters.)*
+
+**MXC is moto. Sort of.** One sentence, and it is the whole idea:
+
+> ### Bring your own schema — speak upstream's grammar.
+
+### What the idea means, in plain words
+
+| Part of the idea | Meaning here |
+|---|---|
+| **Your infra** | Homelab, edge, or a 1000-node fleet. `#App`, `#Cluster`, `#Topology` describe **your** machines. Not ours. |
+| **Your own schema** | Your app contracts, your stacks, your provider bindings (`infisical.#Infisical`, `vault.#Vault`, your own `acme.xc.*` packages) plug into the tree. The engine dispatches on **your** schema value — never on field names. |
+| **Upstream's grammar** | Kustomize, Helm, ArgoCD, Docker Compose, CRDs: the vocabulary and the truth come from **upstream**, not from us. No DSL wrappers, no invented dialects (see [100% Upstream Schema Foundation](#-key-architectural-patterns--the-configuration-kernel)). When upstream changes the language, you change with it — at compile time, not at 3 AM in production. |
+
+### The short version (three lines, no paperwork)
+
+1. Validate before you ship: `just mxc::test::all`. CUE is the grammar checker; typos fail the build, not the cluster.
+2. Your schema describes your world. Upstream's schema defines their tools. Never merge the two into a third dialect.
+3. Publish your schema as a module (`cue mod publish`) and the grammar flows on — *you* become upstream for the next person. That is the whole ecosystem loop.
+
+*(A human approved this section. The agents only did the typesetting.)*
+
+---
+
+
+
+MXC is a declarative, type-safe, and compile-time-validated **deployment parameters compiler**. It separates abstract developer **logical intent** from physical **runtime deployment engines** (such as Kluctl, Kustomize, and Helm): MXC compiles the inputs — the engines you already use do the deploying.
 
 🚀 **Documentation**: Explore [GitHub Pages Site](https://epcim.github.io/mxc) to view real-time compilation examples and read our technical specs.
 
 At its core, 
+- **MXC is NOT a configuration management system**: it replaces nothing (not Crossplane, not your CM/IaC portfolio) — it sits upstream of the deployment engines and feeds them compiled parameters.
 - **MXC is practical example of CUE lang used as configuration layer (for anything)**.
 - **MXC is cue export` of unified variable trees and configurations to required output**.
 - **MXC is deployment configuration primitive schema, from simple standalone applications to cluster and topology aware infrastructures**.
@@ -39,10 +91,10 @@ Authors use MXC for:
   - [Upstream Chart & CRD Schema Vendoring](#-upstream-chart--crd-schema-vendoring)
   - [Pure CUE-Defined Kustomize Overlays](#-pure-cue-defined-kustomize-overlays)
   - [Scoped Sizing Flavors & Self-Unifying Merges](#-scoped-sizing-flavors--self-unifying-merges)
-  - [Network Topology & IPAM Schema (#WithNetwork)](#-network-topology--ipam-schema-withnetwork)
+  - [Network Topology & IPAM Schema (#Network)](#-network-topology--ipam-schema-network)
   - [Multi-Cluster & Multi-Cloud Fleet Topology](#-multi-cluster--multi-cloud-fleet-topology-topology--location)
   - [Multi-Adapter Pipelines & Polymorphic Context](#-multi-adapter-pipelines--polymorphic-context)
-- [Quick Start Guide for #ClusterMxc usage for K8s deployments](#-quick-start-guide-for-clustermxc-usage-for-k8s-deployments)
+- [Quick Start Guide for #Cluster usage for K8s deployments](#-quick-start-guide-for-cluster-usage-for-k8s-deployments)
   - [Architecture & Core Components](#-architecture--core-components)
   - [Target Deployment Engines](#-target-deployment-engines)
   - [Usage Instructions & 4-Stage Lifecycle](#-usage-instructions--4-stage-lifecycle)
@@ -55,8 +107,12 @@ Authors use MXC for:
 
 ## 🚨 Problem Statement & Modern Context
 
+**An application deployment is never just the application.** Deploying a workload to Kubernetes (or any other platform) usually means deploying other resources with it — say a Kubernetes application that also needs an AWS load balancer in front and an AWS RDS Postgres database behind it — plus delivering the application's own configuration files, which you rarely want to inline into Helm values because they become hard to operate there later. And none of these artifacts are independent: cloud configurations, values and variables, application resources, Helm values, and app config files cross-reference each other — they all hang off the same IPAM (which subnets are usable), the domain names in use, and each other's endpoints.
+
+Traditional configuration management systems attack this by managing multiple configuration levels together, coming up with their own configuration model, or shipping a gitops-specific way to deploy. MXC refuses all three roles: it is not a configuration management system at all. It compiles this cross-referenced parameter graph once — at compile time, with every reference resolved and validated — and projects the results to the deployment engines you already use.
+
 While you can have 200+ Helm charts, one day you have to configure their `values` (applicable across physical, cloud, and container infrastructures). Your input values are not just application deployment parameters like "Helm Values" — in reality, they come from multiple domains:
-* **Network Infrastructure Data**: Subnets, VLANs, NetBox IPAM registers, VIP pools (governed by [`#WithNetwork`](#-network-topology--ipam-schema-withnetwork)).
+* **Network Infrastructure Data**: Subnets, VLANs, NetBox IPAM registers, VIP pools (governed by [`#Network`](#-network-topology--ipam-schema-network)).
 * **Secrets Management**: Decrypted tokens, certificates, credentials.
 * **Destination Cloud Metadata**: AWS, GCP, Azure, Proxmox provider variables.
 * **Service-Specific Configurations**: Service endpoints, cross-references, and shared global parameters.
@@ -69,9 +125,11 @@ In 2026, CI/CD tools evolved into a colorful myriad of enterprise options. A maj
 Tools and priorities focused heavily on agile development and developer-friendly workflows. SREs, DevOps engineers, and architects designing, deploying, and operating 1000+ node production clusters with hundreds of microservices and data pipelines face real configuration management challenges at scale.
 
 ### 🎯 MXC's Scope & Ambitions
-MXC does not attempt to fix or replace your enterprise portfolio of configuration management. It is much smaller with focused ambitions: providing a **type-safe, distributed, and declarative unified configuration layer** that serves as a solid base to generate inputs for your traditional CI/CD systems at the end of the chain.
+MXC is **not a configuration management system at all** — and it is not a Crossplane replacement (nor a replacement for any CM/IaC engine in your portfolio). It is much smaller with focused ambitions: a **type-safe, declarative parameters compiler** that unifies one deployment graph — the application, its adjacent platform resources (load balancers, databases, DNS), and its app-native configuration files, with IPAM/subnet/domain cross-references resolved — and generates clean, validated inputs for your traditional CI/CD systems and deployment engines at the end of the chain.
 
 It is solid for small-footprint deployments, homelabs, and edge; a PoC and inspiration for large-scale platforms, while honestly highlighting the pros and cons of CUElang as a configuration language. See [Target Deployment Engines](#-target-deployment-engines) and [4-Stage Lifecycle](#-usage-instructions--4-stage-lifecycle) for operational workflows.
+
+**Maturity & funding — the honest banner.** MXC is immature and has no funding; understand it as an **example**. You may use it or not — you do not need it as a project, you need it as a **tool**: if you like it, form your deployments on your own. The tool fetches upstream schemas, binds them with your configuration, and leverages CUE to validate — a values/configuration delivery system, and no more. It exists because earlier standards were not flexible enough to define complex application deployments in microservice architectures.
 
 ---
 
@@ -86,7 +144,7 @@ MXC is built around four core architectural patterns that combine developer inte
 │   ┌─────────────────────────────────────────────────────────────────────────────────┐   │
 │   │ #Location (Provider / Region / DC / Zone / Rack / Site / ID | locationRefs)     │   │
 │   │                                                                                 │   │
-│   │   #Platform Defaults (#Platform.k8s, #Platform.argocd, #Platform.compose)        │   │
+│   │   #Defaults Defaults (#Defaults.k8s, #Defaults.argocd, #Defaults.compose)        │   │
 │   │   e.g., storageClass: "longhorn", argocd: { project: "infra" }                  │   │
 │   │                                                                                 │   │
 │   │   ┌─────────────────────────────────────────────────────────────────────────┐   │   │
@@ -122,16 +180,16 @@ Rather than modeling infrastructure as a rigid hierarchy, MXC models global depl
 Parameters defined higher in the topology hierarchy (`#Topology` ➔ `#Location` ➔ `#Cluster`) **automatically propagate down and cascade to child nodes and `#App` instances**:
 - **Global & Cloud Provider Defaults**: Define platform-wide, cloud, and network metadata once at the `#Location` or `#Cluster` level:
   - **Cloud & Network Infrastructure**: AWS Account ID, Region Name, Availability Zones (AZs), VPC IDs, and Load Balancer (LB) subnet pools automatically propagate down to IaC modules, ingress controllers, and services.
-  - **`#Platform.k8s`**: Global `storageClass: "longhorn"`, `ingressClass: "traefik"`, `baseDomain: "example.com"`.
-  - **`#Platform.argocd`**: Global `project: "infrastructure"`, `destination.server: "https://kubernetes.default.svc"`, `syncPolicy.automated: { prune: true }`.
+  - **`#Defaults.k8s`**: Global `storageClass: "longhorn"`, `ingressClass: "traefik"`, `baseDomain: "example.com"`.
+  - **`#Defaults.argocd`**: Global `project: "infrastructure"`, `destination.server: "https://kubernetes.default.svc"`, `syncPolicy.automated: { prune: true }`.
 - **Automatic `#App` Inheritance**: All `#App` instances defined under a location or cluster automatically inherit these platform and network parameters, requiring developers to specify only workload-specific overrides (image tag, ports, replicas).
 - **Independent Package & Location Composition**: Users are not restricted to inline definitions. Complete location architectures, cloud provider schemas, or application stack portfolios can be imported directly from **independent external CUE packages or OCI modules** (`import "github.com/company/mxc-aws-us-east-1"` or `import "github.com/epcim/mxc-library/stacks/infra"`). Through CUE's unification (`&`), imported packages seamlessly merge with local environment configurations.
 
 ### 3. 100% Upstream Schema Foundation
 A foundational design choice of MXC is that **all platform schemas are 100% based on official upstream specifications**:
-- `#Platform.k8s` and Kustomize patches embed upstream Kustomize specs (`external.#Kustomization`).
-- `#Platform.argocd` directly embeds official ArgoCD `Application` & `ApplicationSet` CRD schemas.
-- `#Platform.compose` uses official `cue.dev/x/dockercompose.#Schema`.
+- `#Defaults.k8s` and Kustomize patches embed upstream Kustomize specs (`external.#Kustomization`).
+- `#Defaults.argocd` directly embeds official ArgoCD `Application` & `ApplicationSet` CRD schemas.
+- `#Defaults.compose` uses official `cue.dev/x/dockercompose.#Schema`.
 - Helm chart values validate against official `values.schema.json` files (see [Upstream Schema Vendoring](#-upstream-chart--crd-schema-vendoring)).
 
 MXC does **not** create artificial DSL wrappers over platform tools. You write native tool properties, protected by compile-time CUE type checking.
@@ -145,7 +203,7 @@ From this unified configuration kernel, MXC [**Adapters**](#-multi-engine-adapte
 
 ### 5. Upstream Foundation & Right-Extending Domain Package Drill-Down
 In real-world operations, users are expected to structure their CUE configurations across **distinct organizational package boundaries**:
-- **Upstream Foundation Kernel (`github.com/epcim/mxc`)**: `mxc` serves as the upstream core configuration primitive. It provides the central schema types (`#App`, `#Cluster`, `#Platform`, `#Topology`), base rendering adapters (Kluctl, Kustomize, Docker Compose, ArgoCD), and compilation rules.
+- **Upstream Foundation Kernel (`github.com/epcim/mxc`)**: `mxc` serves as the upstream core configuration primitive. It provides the central schema types (`#App`, `#Cluster`, `#Defaults`, `#Topology`), base rendering adapters (Kluctl, Kustomize, Docker Compose, ArgoCD), and compilation rules.
 - **Unified Root Domain & Right-Extending Namespaces (e.g. `acme.xc`)**: CUE package namespaces do not use Java-style reverse domains (`com.acme...`); instead, all packages live under a single unified organizational domain (e.g., `acme.xc`) and **extend to the right**:
   - **Infrastructure & Domain Packages**: `acme.xc.infra.network`, `acme.xc.proj.aws`, `acme.xc.cluster.home-mxc`.
   - **Subject & Sub-Application Packages**: `acme.xc.apps.payments`, `acme.xc.apps.analytics`, `acme.xc.proj.<stack>`.
@@ -160,6 +218,7 @@ MXC is an open **design intent and unified integration framework** to wrap aroun
 
 * **Upstream Tool Schemas**: Directly implements native schemas (Kubernetes, Helm, Kustomize, Docker Compose, ArgoCD, Terraform; see [The Hybrid Schema Model](#-the-hybrid-schema-model)).
 * **Multi-Domain Operational Synergy**: Processes data across network IPAM, secrets, cloud metadata, and app specs to drive diverse operational procedures — from building software & service catalogs, to preparing Terragrunt `.hcl` data for IaC provisioning, to rendering K8s/Compose manifests.
+* **End-to-End Data Vision (NetBox, Backstage, diagrams)**: when a system lives behind a known API and schema — NetBox for IPAM, Backstage for the service catalog — MXC can process its data, *but only because every field is end-to-end documented*. That unlocks derived artifacts: **IP/port connection matrices** built from NetBox + application data, stored into Backstage or rendered into diagrams — or read back from Backstage with the right tooling.
 * **Precision Projection & Anti-Overload**: Strips unneeded configuration noise and projects only the precise parameters required for a given target, preventing backend controllers, MCP servers, and AI LLMs from being overloaded by excessive context.
 * **External Catalogs & AI/MCP**: Integrates with **NetBox IPAM**, Microservice catalogs, and **Model Context Protocol (MCP)** servers (see [AI Agents Guide](#-ai-agents--llm-processing-guide)).
 * **Proven Architectural Lineage**: Follows the offline parameter compiler pattern of **SaltStack + `reclass`**, **Puppet + `Hiera`**, and **Jsonnet + `qbec`/`tanka`** powered by CUE's compile-time type-safety.
@@ -173,7 +232,7 @@ MXC is an open **design intent and unified integration framework** to wrap aroun
 3. **Multi-Platform Agnosticism**: Pluggable target platforms (`#PlatformK8s`, `#PlatformCompose`, `#PlatformAWS`/Terraform, Bare-Metal/Proxmox/NetBox; see [Target Deployment Engines](#-target-deployment-engines)).
 4. **Trusted Data Foundation for AI & Automation**: Just as modern data processing relies on clean, structured data foundations to prevent "garbage-in, garbage-out" (GIGO), MXC provides a type-safe CUE kernel where strict compile-time validation (`cue vet`) ensures AI agents and CI/CD pipelines operate on verified, hallucination-free configuration data (see [AI Agents Guide](#-ai-agents--llm-processing-guide)).
 5. **Context Trimming & Precision Delivery**: Strips configuration noise to deliver only the minimal parameters needed for specific target engines, Terragrunt `.hcl` modules, software catalogs, or MCP/AI agent context windows.
-6. **Pristine Primitives & Profiles**: Neutral primitives ([`#App`, `#Cluster`, `#Platform`, `#Topology`](#-core-schema-mapping--hierarchy-90-of-configurations)) paired with an optional reference profile (`schema/mxc/`).
+6. **Pristine Primitives & Profiles**: Neutral primitives ([`#App`, `#Cluster`, `#Defaults`, `#Topology`](#-core-schema-mapping--hierarchy-90-of-configurations)) paired with an optional reference profile (`schema/mxc/`).
 7. **OCI-Native Universal Artifact Standard**: Positions configurations as first-class OCI artifacts (`github.com/epcim/mxc`), unifying CUE configuration modules in central enterprise registries alongside container images, AI/LLM models, Helm charts, and schemas (see [OCI Packaging Specification](#-oci-packaging-specification--the-universal-artifact-plane)).
 
 ---
@@ -331,10 +390,10 @@ Adapters transform evaluated MXC parameters into native input formats for your t
 
 ```text
                       ┌────────────────────────────────────────┐
-                      │       just mxc::export TARGET [FLAGS]  │
-                      │       just mxc::build TARGET [FLAGS]   │
-                      │       just mxc::diff TARGET [FLAGS]    │
-                      │       just mxc::run TARGET [FLAGS]     │
+                      │ just mxc::export [<app>] --adapters <p>│
+                      │ just mxc::flux::diff [<app>]           │
+                      │ just mxc::flux::apply <app> [--now]    │
+                      │ just mxc::flux::release <app> <t> <reg>│
                       └──────────────────┬─────────────────────┘
                                          │
                        CUE evaluates adapter for build
@@ -375,16 +434,15 @@ MXC is published as a versioned, standard CUE OCI module (`github.com/epcim/mxc`
 MXC ships the core compiler engine, base schemas, platform adapters, and `mxc.just` task runner as a **working reference implementation and open packaging specification**:
 * **Base Reference Distribution**: Ships core CUE schemas (`schema/`), platform adapters (`adapters/`), and execution task module (`mxc.just`).
 * **Use As-Is or Build Your Own**: Teams can consume MXC directly as an upstream dependency (`cue mod get`), extend it with their own custom schemas and adapters in private OCI modules, or contribute ideas and stack examples back to the community ecosystem.
-* **Standardized OCI Task Workflows**: Built-in `just mxc::oci-package` and `just mxc::oci-publish` tasks provide automated dry-runs, validation, and publication pipelines for packaging any CUE module into OCI registries.
+* **Standardized OCI Task Workflows**: Built-in `just mxc::packages::package` and `just mxc::packages::publish` tasks provide automated dry-runs, validation, and publication pipelines for packaging any CUE module into OCI registries.
 * **Strict Self-Containment**: Enforces zero symbolic links and zero relative parent traversals (`../`), guaranteeing clean execution in isolated CI runner containers or air-gapped environments.
-* **Clean Module Import Paths**: All platform primitives and adapters are imported cleanly through canonical module paths (`import "github.com/epcim/mxc/schema"`).
+* **Clean Module Import Paths**: All platform primitives and adapters are imported cleanly through canonical module paths (`import "github.com/epcim/mxc/schema/mxc"` for the model, `import "github.com/epcim/mxc/schema"` for the base).
 
 ### 🔄 Dependency Management & Upstream Includes
 MXC provides a comprehensive suite of dependency management tools to synchronize, update, and vendor external CUE modules and platform manifests:
-* **OCI Dependency Updates**: `just mxc::mod-update` fetches and vendors the latest OCI package versions into `cue.mod/pkg/`.
-* **Git & Local Vendoring**: `just mxc::vendor-upstream-git` allows live development across local repositories or Git branches without requiring immediate registry publication.
-* **Declarative Manifest Sync**: Integrated `vendir` support (`just mxc::sync`) synchronizes external vendor directories driven by `vendir.yml`.
-* **Local Workspace Syncing**: `just mxc::vendor-sync` automatically syncs the local MXC module into dependent consumer packages.
+* **OCI Dependency Updates**: `just mxc::packages::update` fetches and vendors the latest OCI package versions into `cue.mod/pkg/`.
+* **Git & Local Vendoring**: `vendir.yml` can reference local repositories or branches directly, so live development needs no registry publication; `just mxc::vendir-init` scaffolds the config and `just mxc::vendir-sync` syncs the vendor directories.
+* **Declarative Manifest Sync**: Integrated `vendir` support (`just mxc::vendir-sync`) synchronizes external vendor directories driven by `vendir.yml`.
 
 ### 🎨 The Hybrid Schema Model
 MXC bridges developer intent with platform provider realities through a three-layer hybrid schema design:
@@ -407,11 +465,11 @@ context: #ValuesSchema & {
 }
 ```
 
-Running `just mxc::validate` or `cue vet` instantly blocks compilation:
+Running `just mxc::test::all` or `cue vet` instantly blocks compilation:
 
 ```text
 #CertManager.context.installCRD_typo: field not allowed:
-    ./cue.mod/pkg/github.com/epcim/mxc/schema/apps.cue:52:5
+    ./cue.mod/pkg/github.com/epcim/mxc/schema/mxc/app.cue:52:5
     ./stacks/infra/cert-manager/cert-manager.cue:27:3
 ```
 
@@ -427,10 +485,10 @@ MXC supports multi-tier resource sizing defaults (`"nano"`, `"small"`, `"medium"
 * **Scoped Local Flavor Maps**: Each application package defines its own private `_flavor` map matching its native configuration structure.
 * **CUE Struct-Alias Unification**: Using CUE's struct-alias pattern (`S=schema.#AppCore & { ... _flavor[S.flavor] }`), the workload dynamically unifies itself with the selected sizing profile at evaluation time.
 
-### 🌐 Network Topology & IPAM Schema (`#WithNetwork`)
-Physical network topology, CIDRs, VLANs, and VIP (Virtual IP) pools are strictly governed by the `#WithNetwork` facet schema (`schema/mxc/cluster.cue`):
-* **NetBox Alignment**: Directly matches NetBox IPAM export structures, enabling dynamic IP and VIP resolution at compile time.
-* **IDE Autocompletion**: Auto-generated into `docs/generated-schema/vars-net.schema.json` via `just mxc::schema-export` for native editor diagnostics.
+### 🌐 Network Topology & IPAM Schema (`#Network`)
+Physical network topology, CIDRs, VLANs, and VIP (Virtual IP) pools are strictly governed by the `#Network` facet schema (`schema/mxc/cluster.cue`):
+* **NetBox Identity (minimalist repo form)**: the `#Network` definitions **are** NetBox IPAM data, documented in the repo in minimalist form. NetBox can be the source feeding cluster/location networking — and later, adapters (or other means) export from CUE to upload the data back into NetBox itself.
+* **IDE Autocompletion**: Auto-generated into `docs/generated-schema/vars-net.schema.json` via `just mxc::schema-sync` for native editor diagnostics.
 
 ### 🗺️ Multi-Cluster & Multi-Cloud Fleet Topology (`#Topology` & `#Location`)
 MXC scales from single homelab instances to global multi-region cloud fleets (AWS, GCP) and edge sites:
@@ -444,15 +502,25 @@ MXC decouples workload configuration from rendering tools (Kluctl, Kustomize, He
 
 ---
 
-## 🚀 Quick Start Guide for \#ClusterMxc usage for K8s deployments
+## 🚀 Quick Start Guide for \#Cluster usage for K8s deployments
 
 This section highlighs practical usage in specific area (k8s cluster deployment). This is one of the possible usage alternatives the MXC project offers.
 
 ### Prerequisites
 Ensure you have the following installed on your developer machine:
-* [CUE Compiler](https://cuelang.org/) (v0.11.0+)
+* [CUE Compiler](https://cuelang.org/) (**v0.17.0+** — the recipes invoke
+  `cue -C <dir>` and rely on v0.17 disjunction semantics; an older CLI fails
+  with `unknown shorthand flag: 'C' in -C`, e.g. `just mxc::apps` prints only
+  the table header)
 * [Just Task Runner](https://github.com/casey/just)
-* [yq](https://github.com/mikefarah/yq) & [jq](https://github.com/jqlang/jq)
+* [yq](https://github.com/mikefarah/yq) (**v4, mikefarah — NOT python-yq/kislyak**)
+  & [jq](https://github.com/jqlang/jq). The recipes call `yq -P` (pretty
+  print); python-yq forwards the flag to jq and fails with
+  `jq: Unknown option -P`, and the export then writes payload files that
+  contain only `---` separators with empty document bodies — re-export after
+  fixing yq, never commit that state.
+
+Install the pinned version with `go install cuelang.org/go/cmd/cue@v0.17.0`.
 
 ---
 
@@ -462,9 +530,9 @@ Ensure you have the following installed on your developer machine:
 mxc/
 ├── module/             # Publishable github.com/epcim/mxc CUE module
 │   ├── cue.mod/        # CUE module metadata
-│   ├── schema/         # Compiler rules (#App, #AppMxc, #Cluster, #Platform, #Topology)
+│   ├── schema/         # Compiler rules (#App, #App, #Cluster, #Defaults, #Topology)
 │   │   ├── platforms/  # Target execution platform schemas (k8s, compose, aws, k0rdent)
-│   │   ├── mxc/        # Consolidated MXC reference profile & facets (#ImageSpec, #KubeSpec, #PlatformMxc)
+│   │   ├── mxc/        # Consolidated MXC reference profile & facets (#ImageSpec, #KubeSpec, #DefaultsMxc)
 │   │   ├── alpha/      # Deployment graph schemas (#TopologyAlpha, #DeployAlpha)
 │   │   └── external/   # Upstream schemas (Kustomize, NetBird, ArgoCD, Kluctl)
 │   └── adapters/       # Kluctl, Helm, Kustomize, ArgoCD and catalog adapters
@@ -485,11 +553,11 @@ For production-grade environments, the optional [`mxc-library` repository](https
 
 ## 🌐 Target Deployment Engines
 
-MXC separates the abstract logical definition of a workload from the physical engine that executes it. Target platforms are defined via `#Platform`:
+MXC separates the abstract logical definition of a workload from the physical engine that executes it. Target platforms are defined via `#Defaults`:
 
 ```text
                                   ┌────────────────────────┐
-                                  │   #App / #AppMxc       │
+                                  │   #App / #App       │
                                   │  Abstract Workload Spec│
                                   └───────────┬────────────┘
                                               │
@@ -514,7 +582,7 @@ MXC separates the abstract logical definition of a workload from the physical en
 
 2. 🐳 **Docker Compose (`#PlatformCompose`)**:
    - Target standalone hosts, edge instances, or local containerized development environments.
-   - Defined in `schema/platforms/compose.cue` (`#PlatformCompose`) and validated directly against the official `cue.dev/x/dockercompose` schema during `just mxc::validate`.
+   - Defined in `schema/platforms/compose.cue` (`#PlatformCompose`) and validated directly against the official `cue.dev/x/dockercompose` schema during `just mxc::test::all`.
    - Exports clean, production-ready `docker-compose.yml` manifests.
 
 3. ☁️ **Cloud Infrastructure & IaC (`#PlatformAWS`, `#PlatformK0rdent`)**:
@@ -540,69 +608,58 @@ MXC structures deployments into 4 explicit stages:
 └─────────────┘       └─────────────┘       └─────────────┘       └─────────────┘
 ```
 
-This stage and CLI might sound old-school. They are how ever good learning examples. To demonstrate
+The stages below map one-to-one onto the Flux plane recipes: `export` compiles CUE, the engine renders in-cluster, and `flux::diff` / `flux::apply` run Server-Side Apply against the live cluster.
 
 
 #### Stage 1: Export (`export`)
-Compiles high-level CUE application models and merges them with cluster overrides into a flat parameters file (`vars.yml`) or prints the evaluated CUE data to stdout:
+Compiles high-level CUE application models, merges them with cluster overrides, and serializes the per-app manifests for the selected plane into `.mxc/<plane>/apps/<ns>/<app>/`:
 ```bash
-just mxc::export [TARGET] [-t TAG]
+just mxc::export [<app>] --adapters <plane> -d <cluster>
 # Examples:
-just mxc::export cluster-home-mxc
-just mxc::export cluster-home-mxc -t silo
+just mxc::export -d mxc-clusters/cluster-home              # all apps
+just mxc::export infisical -d mxc-clusters/cluster-home    # one app (package name, appKey, appName, or <category>/<appKey>)
 ```
+Adapter selection: `--adapters <name[,name...]>` > `MXC_ADAPTERS` environment variable > default `flux`.
 
 **Here the concept of MXC end!** The rest is up to you. Your platform. Your CICD  or DevOps team.
 In the enterprise deployment and production deployment we do replace these with single (golang based tool) that seamlessly integrate with our CICD (ie ArgoCD plugin).
 
-#### Stage 2: Build (`build`)
+#### Stage 2: Build (engine-owned)
 
-As written above, this project tends to either provide usage/example of MXC in real "ie: small lab" deployment.
+In the Flux plane the build step is engine-owned: `helm-controller` renders the chart in-cluster from the exported `HelmRelease`. There is no offline `.build/` cache. `just mxc::flux::init` bootstraps the engine (root components and sync); `kubectl kustomize mxc-clusters/<cluster>` validates local Kustomize rendering.
 
-Renders all Kubernetes manifests, Helm charts, and Kustomize overlays offline into the local `.build/` cache:
-
+#### Stage 3: Diff (`flux::diff`)
+Local-change preview (AD-044): `flux diff kustomization flux-system -n flux-system --path <cluster dir>` reads the live root Kustomization, builds the LOCAL directory in its place, dry-run applies it server-side, and prints the object diff against the cluster. An app argument only refreshes that app's export first; the preview always covers the whole tree. Requires flux CLI >= 2.10.
 ```bash
-just mxc::build [TARGET] [-t TAG]
+just mxc::flux::diff [<app>] -d <cluster>
 # Examples:
-just mxc::build cluster-home-mxc
-just mxc::build -t silo
+just mxc::flux::diff -d mxc-clusters/cluster-home             # whole tree
+just mxc::flux::diff infisical -d mxc-clusters/cluster-home    # refresh one app, whole-tree preview
 ```
+Scope: applied objects (HelmRelease specs, namespaces, RBAC). Charts are rendered by helm-controller at reconcile — flux (2.10) has no helm-release render diff, so rendered chart resources are not previewable this way. The kubectl SSA diff of the exported files is `mxc::flux::diff-cr`; SOPS secrets appear encrypted (kustomize-controller decrypts at reconcile).
 
-#### Stage 3: Diff (`diff`)
-Compares offline rendered `.build/` manifests against the live Kubernetes cluster state:
+#### Stage 4: Run (`flux::apply` / `flux::release`)
+Applies the exported manifests via Server-Side Apply. The standard path is GitOps: commit, push, Flux reconciles. For immediate local deploys:
 ```bash
-just mxc::diff [TARGET] [-t TAG] [--dry-run]
-# Examples:
-just mxc::diff -t silo
-just mxc::diff cluster-home-mxc --dry-run
-```
-
-#### Stage 4: Run (`run`) & Apply Alias (`apply`)
-Executes the rendered manifests against the live target cluster:
-```bash
-just mxc::run [TARGET] [-t TAG]
-# Legacy/alternative execution alias:
-just mxc::apply [TARGET] [-t TAG]
-# Dry-run execution:
-just mxc::run -t silo --dry-run
+just mxc::flux::apply <app> -d <cluster>          # apply already-exported manifests
+just mxc::flux::apply <app> --now -d <cluster>    # fresh export + SSA + reconcile trigger
+just mxc::flux::release <app> <tag> <registry> -d <cluster>   # OCI artifact per app
 ```
 
 ---
 
-### 🎯 Flexible Workload & Tag Targeting
+### 🎯 App & Cluster Selection
 
-All lifecycle commands (`build`, `diff`, `run`, `apply`, `show`) support flexible, auto-detected workload targeting syntax:
+Every recipe selects the cluster the same way: `-d/--dest <cluster>` > `MXC_TARGET` environment variable > run from inside a cluster directory. The first positional is the application selector:
 
-* `just mxc::diff cluster.apps.silo --dry-run` ➔ Auto-extracts tag `silo` from CUE path
-* `just mxc::diff apps.silo --dry-run` ➔ Auto-extracts tag `silo`
-* `just mxc::diff silo --dry-run` ➔ Auto-extracts tag `silo` from positional argument
-* `just mxc::diff -t silo --dry-run` ➔ Uses explicit tag flag `-t`
+* `just mxc::flux::diff infisical -d mxc-clusters/cluster-home` ➔ bare app name
+* `just mxc::flux::diff cicd/renovate -d mxc-clusters/cluster-home` ➔ `<category>/<appKey>`
+* `just mxc::flux::diff -d mxc-clusters/cluster-home` ➔ no app: root + all apps
 
 ```bash
-# Examples across lifecycle stages:
-just mxc::build silo                  # Builds only the silo workload
-just mxc::diff cluster.apps.silo      # Diffs only the silo workload against cluster
-just mxc::run apps.silo --dry-run     # Dry-run deployment for silo
+# App selectors resolve through the app index:
+just mxc::export infisical -d mxc-clusters/cluster-home    # package name, appKey, or appName
+just mxc::show infisical -d mxc-clusters/cluster-home     # rendered app data
 ```
 
 ---
@@ -612,28 +669,27 @@ just mxc::run apps.silo --dry-run     # Dry-run deployment for silo
 #### Inspect Rendered Manifests (`show`)
 Inspects generated manifests in `.build/` with syntax highlighting (`bat` / `cat`):
 ```bash
-just mxc::show [TARGET] [-t TAG]     # Present rendered manifests for target/tag
-just mxc::show -l                    # List all rendered manifest files in .build/
+just mxc::show [<app>] -d <cluster>  # Present the rendered app data (parameters, FQDN, values)
 ```
 
 #### Service Discovery & Catalog
 ```bash
-just mxc::list [TARGET]              # List active services in the cluster
-just mxc::list-services [TARGET]     # List service names and resolved DNS/FQDN endpoints
-just mxc::show-catalog [TARGET]      # Export complete flat service catalog to stdout
+just mxc::list -d <cluster>           # List active services in the cluster
+just mxc::list-services -d <cluster>  # List service names and resolved DNS/FQDN endpoints
+just mxc::show-catalog -d <cluster>  # Export complete flat service catalog to stdout
 ```
 
 #### Schema Validation & IDE Schemas
 ```bash
-just mxc::validate                   # Run type-safety and Docker Compose validations
-just mxc::schema-export              # Generate JSON Schema files for IDE autocompletion
+just mxc::test::all                   # Run type-safety and Docker Compose validations
+just mxc::schema-sync                 # Generate JSON Schema files for IDE autocompletion
 ```
 
 ---
 
 ## 📁 Example Setup Walkthrough
 
-The companion [**`cluster-bootstrap-mxc`**](examples/cluster-bootstrap-mxc/) folder represents a fully-formed environment driving deployment logic from CUE.
+The companion [**`cluster-bootstrap-mxc`**](demo/cluster-bootstrap-mxc/) folder represents a fully-formed environment driving deployment logic from CUE.
 
 ### How an application is defined:
 Applications are authored declaratively inside your environment's `apps.cue` sheet:
@@ -692,7 +748,7 @@ apps: complexApp: {
 
 Adapters project high-level topology into deployer-facing outputs via `#BaseProjection` and `#BaseAppAdapter`:
 
-* **Standard Cluster Projections**: Default platform adapters (`kluctl`, `helm`, `kustomize`, `argocd`) iterate over `cluster.apps` (grouped by category) and project each `#App` / `#AppMxc` into target parameters.
+* **Standard Cluster Projections**: Default platform adapters (`kluctl`, `helm`, `kustomize`, `argocd`) iterate over `cluster.apps` (grouped by category) and project each `#App` / `#App` into target parameters.
 * **Custom Topology Projections**: For topologies using `#TopologyAlpha` (with `deploy.instances`), users can define dedicated projections that iterate over `deploy.instances` rather than `cluster.apps`:
   ```cue
   #DeployInstancesProjection: {
@@ -753,10 +809,10 @@ dry-run, publication, and clean-consumer workflow.
 ### 💡 Compressed Core Facts for AI Agents
 
 1. **What MXC Is**:
-   An offline parameters compiler that unifies abstract developer workload intent (`#App`), multi-cluster topologies (`#Topology`, `#Location`), and platform capabilities (`#Platform`, `#Cluster`) into a single CUE configuration kernel, from which adapters derive **Application Runtime Artifacts** (YAML, Compose, values) and **Deployment CI/CD Pipeline Artifacts** (see [Final Configuration Kernel](#4-final-configuration-kernel--dual-derived-artifacts)).
+   An offline parameters compiler that unifies abstract developer workload intent (`#App`), multi-cluster topologies (`#Topology`, `#Location`), and platform capabilities (`#Defaults`, `#Cluster`) into a single CUE configuration kernel, from which adapters derive **Application Runtime Artifacts** (YAML, Compose, values) and **Deployment CI/CD Pipeline Artifacts** (see [Final Configuration Kernel](#4-final-configuration-kernel--dual-derived-artifacts)).
 
 2. **Hierarchical Topology Architecture**:
-   `#Topology` (Root Graph) ➔ `#Location` ($N$-to-$N$ Network Peers) ➔ `#Cluster` (Compute Target Platform) ➔ `#App` / `#AppMxc` (Workload Specification; see [Core Schema Mapping](#-core-schema-mapping--hierarchy-90-of-configurations)).
+   `#Topology` (Root Graph) ➔ `#Location` ($N$-to-$N$ Network Peers) ➔ `#Cluster` (Compute Target Platform) ➔ `#App` / `#App` (Workload Specification; see [Core Schema Mapping](#-core-schema-mapping--hierarchy-90-of-configurations)).
 
 3. **100% Upstream Schema Foundation**:
    MXC never invents leaky DSL wrappers. It embeds native upstream specifications directly (see [The Hybrid Schema Model](#-the-hybrid-schema-model)):
@@ -781,7 +837,8 @@ dry-run, publication, and clean-consumer workflow.
 
 9. **Agent Operational Rules**:
    - **Never run raw shell hacks**. Always use parameterizable `just` task commands:
-     - `just mxc::validate [TARGET]` - Validates all schemas & parameters against CUE constraints.
-     - `just mxc::export [TARGET]` - Compiles & exports flat parameters (`vars.yml`) to stdout (see [4-Stage Lifecycle](#4-stage-lifecycle-pipeline)).
-     - `just mxc::build [TARGET]` - Offline renders manifests into `.build/`.
+     - `just mxc::test::all` - Validates all schemas & parameters against CUE constraints.
+     - `just mxc::cue::vet -d <cluster>` - Vets the cluster package against the schemas.
+     - `just mxc::export [<app>] -d <cluster>` - Compiles & serializes the app manifests for a plane (see [4-Stage Lifecycle](#4-stage-lifecycle-pipeline)).
+     - `just mxc::flux::diff [<app>] -d <cluster>` - Server-Side Apply diff against the live cluster.
    - **Never manually edit `vars.yml`**. Always modify CUE input files (`.cue` sheets or schemas) and regenerate output.

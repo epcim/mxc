@@ -46,9 +46,9 @@
                     "description": "Dynamic kustomize context mappings matching full upstream schemas",
                     "$ref": "#/$defs/Kustomization"
                 },
-                "platform": {
-                    "description": "Target platform adaptation requirements and bindings",
-                    "$ref": "#/$defs/Platform"
+                "defaults": {
+                    "description": "Node-level defaults for this app (AD-030); the app value wins",
+                    "$ref": "#/$defs/Defaults"
                 },
                 "tags": {
                     "type": "array",
@@ -85,7 +85,7 @@
                 },
                 "env": {
                     "type": "object",
-                    "description": "TODO: Deprecate top-level env in favor of platform.env",
+                    "description": "TODO: Deprecate top-level env in favor of defaults.env",
                     "additionalProperties": {
                         "type": "string"
                     }
@@ -1347,16 +1347,16 @@
                 "path"
             ]
         },
-        "Platform": {
+        "Defaults": {
             "type": "object",
-            "description": "#Platform defines the target execution platform requirements and runtime adapter bindings.\nIt is designed as a pristine primitive with open outer seams (...) to support arbitrary user-defined platforms.",
+            "description": "#Defaults defines the node-level defaults block (AD-030).\nIt is resource-free, with open outer seams (...) to support arbitrary domains.",
             "additionalProperties": true,
             "properties": {
                 "aws": {
-                    "$ref": "#/$defs/PlatformAWS"
+                    "$ref": "#/$defs/Aws"
                 },
                 "compose": {
-                    "$ref": "#/$defs/PlatformCompose"
+                    "$ref": "#/$defs/Compose"
                 },
                 "env": {
                     "type": "object",
@@ -1366,11 +1366,11 @@
                     }
                 },
                 "k0rdent": {
-                    "$ref": "#/$defs/PlatformK0rdent"
+                    "$ref": "#/$defs/K0rdent"
                 },
                 "k8s": {
                     "description": "Standard platform execution domains (optional and typed if used)",
-                    "$ref": "#/$defs/PlatformK8s"
+                    "$ref": "#/$defs/K8s"
                 },
                 "terraform": {
                     "type": "object",
@@ -1390,9 +1390,9 @@
                 }
             }
         },
-        "PlatformAWS": {
+        "Aws": {
             "type": "object",
-            "description": "#PlatformAWS defines concrete Amazon Web Services infrastructure parameters.",
+            "description": "#Aws defines concrete Amazon Web Services infrastructure parameters.",
             "additionalProperties": true,
             "properties": {
                 "accountId": {
@@ -1485,9 +1485,9 @@
                 }
             }
         },
-        "PlatformCompose": {
+        "Compose": {
             "type": "object",
-            "description": "#PlatformCompose defines parameters for Docker Compose execution environments.",
+            "description": "#Compose defines parameters for Docker Compose execution environments.",
             "additionalProperties": true,
             "properties": {
                 "containerName": {
@@ -1537,9 +1537,9 @@
                 }
             }
         },
-        "PlatformK0rdent": {
+        "K0rdent": {
             "type": "object",
-            "description": "#PlatformK0rdent defines Mirantis K0rdent service catalog and MultiClusterService specifications.",
+            "description": "#K0rdent defines Mirantis K0rdent service catalog and MultiClusterService specifications.",
             "additionalProperties": true,
             "properties": {
                 "serviceSpec": {
@@ -1573,9 +1573,9 @@
                 }
             }
         },
-        "PlatformK8s": {
+        "K8s": {
             "type": "object",
-            "description": "#PlatformK8s defines the Kubernetes container execution environment and capability bindings.",
+            "description": "#K8s defines the Kubernetes container execution environment and capability bindings.",
             "additionalProperties": true,
             "properties": {
                 "clusterName": {
@@ -2079,13 +2079,13 @@
                 "network"
             ]
         },
-        "WithPlatform": {
+        "WithDefaults": {
             "type": "object",
-            "description": "#WithPlatform attaches target platform adaptation configuration.",
+            "description": "Deprecated stub: the defaults block is embedded directly in #Cluster (AD-030).",
             "additionalProperties": true,
             "properties": {
-                "platform": {
-                    "$ref": "#/$defs/Platform"
+                "defaults": {
+                    "$ref": "#/$defs/Defaults"
                 }
             }
         },

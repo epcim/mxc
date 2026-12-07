@@ -2,7 +2,7 @@
 package app_template
 
 import (
-	"github.com/epcim/mxc/schema"
+	"github.com/epcim/mxc/schema/mxc"
 )
 
 // Default bjw-s app-template coordinates for Kluctl/Helm deployers
@@ -17,7 +17,7 @@ import (
 
 // App-template storage projection (volumes & persistence definitions)
 #Storage: {
-	appSpec: schema.#AppMxc
+	appSpec: mxc.#App
 
 	volumes: {
 		if appSpec.storage != _|_ {
@@ -41,7 +41,7 @@ import (
 					"\(k)": {
 						enabled:       true
 						type:          "persistentVolumeClaim"
-						existingClaim: "\(appSpec.appName)-\(k)"
+						existingClaim: string | *"\(appSpec.appName)-\(k)"
 					}
 				}
 			}
@@ -51,16 +51,18 @@ import (
 
 // Kluctl adapter extension to populate app-template deployment schemas
 #KluctlExtension: {
-	spec:    schema.#AppMxc
-	cluster: schema.#Cluster
+	spec:    mxc.#App
+	cluster: mxc.#Cluster
+
+	let _effectiveChart = (mxc.#EffectiveHelmChart & {app: spec}).chart
 
 	output: {
 		helmChart: #DefaultChart & {
 			releaseName: spec.appName
 			namespace:   *spec.appName | string
 		}
-		if spec.helmChart != _|_ {
-			helmChart: spec.helmChart
+		if _effectiveChart.chartName != _|_ {
+			helmChart: _effectiveChart
 		}
 
 		if spec.storage != _|_ {

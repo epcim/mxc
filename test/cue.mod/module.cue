@@ -1,5 +1,7 @@
 module: "github.com/epcim/mxc/test"
-language: version: "v0.9.0"
+language: {
+	version: "v0.9.0"
+}
 deps: {
 	"cue.dev/x/crd/cert-manager.io@v0": {
 		v:       "v0.3.0"

@@ -1,0 +1,53 @@
+#!/bin/sh
+# mxc-diff: the external differ for `kubectl diff` (KUBECTL_EXTERNAL_DIFF).
+#
+# AD-038: an empty diff must mean clean. Server-managed bookkeeping keys would
+# otherwise show as drift on every no-op: `generation` bumps on each spec edit,
+# `resourceVersion` on every write, and `managedFields`/`uid`/
+# `creationTimestamp` are server-owned. This differ strips them from BOTH
+# inputs before comparing, so the diff shows only fields an author controls.
+#
+# Dependency-free (POSIX awk). An earlier version stripped these keys with
+# yq; a wrong yq flavor (kislyuk/python has no `ea`) or a missing yq then
+# produced two EMPTY files and a silent "no differences" for objects that
+# differ — the worst failure a differ can have. awk cannot silently fail this
+# way: it always streams the (stripped) input.
+#
+# kubectl appends the LIVE and MERGED file paths to this command. Exit codes
+# follow kubectl's contract: 0 identical, 1 differences found.
+#
+# Color only when stdout is a terminal, so CI and piped runs stay plain.
+
+set -u
+
+tmp=$(mktemp -d) || exit 2
+trap 'rm -rf "$tmp"' EXIT
+
+# Strip server-managed bookkeeping from one kubectl-generated object file.
+# Multi-document safe (--- separators); kubectl's YAML writer is predictable
+# (2-space indent). `managedFields` is a nested block: skip from its key until
+# the next key at indent <= 2 that is not a list item ("- ..." entries at
+# indent 2 belong to the block).
+strip_noise() {
+	awk '
+		/^  managedFields:/ { skip = 1; next }
+		skip {
+			if ($0 ~ /^  [A-Za-z]/ || $0 ~ /^[A-Za-z]/ || $0 ~ /^---/)
+				skip = 0
+			else
+				next
+		}
+		/^  (generation|resourceVersion|uid|creationTimestamp):/ { next }
+		{ print }
+	' <"$1"
+}
+
+color=""
+if [ -t 1 ]; then
+	color="--color=always"
+fi
+
+strip_noise "$1" >"$tmp/live"
+strip_noise "$2" >"$tmp/merged"
+
+git --no-pager diff $color --no-index "$tmp/live" "$tmp/merged"

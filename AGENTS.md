@@ -6,29 +6,49 @@ This document defines the platform design and integration workflows for **Model-
 
 ## 🚀 Welcome, Agent! (Operational Guide)
 
-This repository uses **MXC (Model-X Configuration)** as a type-safe, lightweight, and offline parameters compiler sitting upstream of **Kluctl**. 
+This repository uses **MXC (Model-X Configuration)** as a type-safe, lightweight, and offline parameters compiler sitting upstream of **Kluctl**. MXC is not a configuration management system and does not replace Crossplane or any CM/IaC tool: an application deployment is never just the application — it spans adjacent platform resources (cloud load balancers, databases, DNS) and app-native config files, all cross-referencing the same IPAM, subnets, and domains — and MXC's sole job is compiling that cross-referenced parameter graph into validated inputs for existing deployment engines.
+
+**What MXC is — and is not (30 seconds):** MXC **is** a parameters compiler that releases **each application as an OCI package** — values are written in **each tool's own upstream schema** (e.g. a native `fluxcd:` block, a chart's own `values` schema), and MXC fills in the **boilerplate defaults** that the cluster/location level then extends; released packages are fetchable, extendable, and overridable by other users the same way. MXC **is not** a configuration management system, a Crossplane replacement, a new dialect, or an engine lock-in: ArgoCD↔Flux CD, Terraform↔any IaC — swapping engines never rewrites app definitions.
+
+**The flow you operate:**
+1. **Vendor upstream schemas** (CRDs, chart `values.schema.json`, JSON Schema) so values validate in CUE (`schema-fetch-*` tasks).
+2. **Start from the basic `#App` schema** — or refine your own.
+3. **Assign app schemas as named instances** into `#Location` / `#Cluster` layouts — multi-location, multi-cluster, values cascade down to each app.
+4. **Generate the artifacts**: Terraform variables, Kluctl deployment files, AWS resources, Flux CD resources, ArgoCD resources.
 
 Before editing any configuration file or writing any CUE schemas, you **MUST** read and understand these operational rules and layouts.
 
-### 📁 Layout Boundaries
+### 📁 Layout Boundaries & Root Hygiene
 All MXC configurations are self-contained inside the workspace directory:
 
 ```text
 mxc (as repo)
++-- cue.mod/
+│   +-- registry.cue           # OCI module registry mappings (CUE_REGISTRY)
 +-- module/                    # Publishable github.com/epcim/mxc module
 │   +-- cue.mod/
 │   +-- schema/                # Central, tool-agnostic validation rules
 │   +-- adapters/              # Platform output adapters
 │
++-- examples/                  # Tested, runnable cluster configurations
+│   +-- cluster-standalone/    # Zero-dependency, self-contained reference
+│   +-- cluster-homelab/       # Microk8s/kwok reference
+│
 +-- mxc.just                   # Self-contained task-runner module
 ```
+
+> [!IMPORTANT]
+> **Strict Root CUE Hygiene**: NEVER place loose `.cue` files in the repository root (`mxc/`).
+> Because CUE's package loader evaluates all `.cue` files in a directory as package sources, an unpackaged file at the root breaks directory-level evaluation (`cue -C . ...`) with `build constraints exclude all CUE files in .: no package name`.
+> Tool or registry configuration files must live under `cue.mod/` (e.g. `cue.mod/registry.cue`) or `.config/cue/`, or use a leading underscore `_` to be ignored by package discovery.
 
 ### ⚡ Key Commands
 Never run raw shell hacks. Always use the nested, parameterizable `just` task namespace:
 
 ```bash
 # Validation:
-just mxc::validate                    # Validates all schemas & values against type constraints
+just mxc::validate [TARGET]           # Validates all schemas & values; falls back to demo/cluster-standalone if TARGET is '.'
+just mxc::test-alpha                  # Validates module schema compilation, tests, and alpha topology fixtures
 
 # 4-Stage Lifecycle Pipeline:
 just mxc::export [TARGET] [-t TAG]    # Stage 1: Compiles model parameters into vars.yml (or stdout)
@@ -51,12 +71,28 @@ just mxc::show-catalog [TARGET]       # Exports the complete flat services catal
 just mxc::schema-export               # Generates JSON Schemas for IDE autocompletion
 ```
 
+#### Deterministic output (locale-pinned sorting)
+
+Any recipe output that is sorted or diffed across workstations must be
+locale-independent: every shell `sort` in a recipe pipeline runs as
+`LC_ALL=C sort` (jq-internal sorts are already code-point and fine). Failure
+signature when forgotten: the flux aggregator
+(`.mxc/flux/apps/kustomization.yaml`) silently reorders after a pull between
+machines — glibc/BSD UTF-8 collation ignores `-`/`/` at primary strength,
+byte collation does not, so `env-monitor` vs `env-monitor-loki` and `gitops`
+vs `gitops-ui` swap positions (observed 2026-11-24, fixed the same day).
+List order is cosmetic to kustomize; the damage is git churn, not deployment.
+
 #### Flexible Workload & Tag Targeting
 Lifecycle commands (`build`, `diff`, `run`, `apply`, `show`) support auto-detected app targeting:
 * `just mxc::diff cluster.apps.silo --dry-run` ➔ Auto-extracts tag `silo`
 * `just mxc::diff apps.silo --dry-run` ➔ Auto-extracts tag `silo`
 * `just mxc::diff silo --dry-run` ➔ Auto-extracts tag `silo`
 * `just mxc::diff -t silo --dry-run` ➔ Uses explicit tag flag `-t`
+
+#### Repository vs. Target Cluster Validation
+* **Framework Validation (`just mxc::validate`)**: When executed with default `TARGET=.`, the test runner verifies core schema compilation, executes Docker Compose tests, and verifies parameters compilation & export against `demo/cluster-standalone` without polluting the repository root with deployment files.
+* **Target Cluster Validation (`just mxc::validate <TARGET>`)**: When pointing to an environment or cluster directory (e.g. `just mxc::validate demo/cluster-homelab` or `just mxc::validate ../cluster-home-mxc`), validates schemas and compiles `vars.yml` for that specific target.
 
 ---
 
@@ -89,6 +125,23 @@ Instead of maintaining a custom, brittle mapping for Kustomize fields, the MXC s
 }
 ```
 
+### Extra manifest documents on an app (`kustomize.overlays`)
+
+A charted app attaches custom documents — CRs such as `IngressRouteTCP`,
+raw objects such as `KluctlDeployment` or RBAC — through
+`kustomize: overlays: [ {…doc…} ]`: a **LIST**. The flux adapter embeds
+them after the HelmRelease (`_kust.overlays` in
+`module/adapters/flux/projection.cue`); the kluctl plane writes them to
+the per-app `overlays/mxc-overlays.yaml`. The **top-level** app field
+`overlays` is a MAP-typed stack/template surface (`overlays?: [string]: _`
+in `module/schema/adapter.cue`) — a list there fails export with
+`conflicting values [] and {[string]:_}`. The upstream kustomization
+schema does not know the `kustomize.overlays` key (open struct,
+convention only — zero occurrences in the external schema). AD-048
+(PENDING REVIEW, parent `docs/ARCH_DECISIONS.md`) replaces it with a
+typed app-level `resources` field and turns `kustomize.overlays` into a
+loud export error after the migration window.
+
 ### 2. Mirantis K0rdent cAPI Integration (`k0rdent`)
 The `#AppCore` schema has been extended with an optional `k0rdent` config block. This allows declarative multi-cluster service targeting, template selection, and direct postgres/mysql/redis backing bindings to pass natively through the parameters compiler.
 
@@ -104,15 +157,34 @@ k0rdent?: {
 }
 ```
 
-### 3. Network Configuration Schema (`#WithNetwork` ➔ `vars-net.schema.json`)
-The network topology, CIDRs, VLANs, and VIP (Virtual IP) pools are strictly governed by the `#WithNetwork` facet schema defined in [`mxc/module/schema/cluster.cue`](module/schema/cluster.cue). This layout aligns directly with NetBox IPAM export formats, allowing clean synchronization with automated infrastructure registers.
+### 3. Network Configuration Schema (`#Network` ➔ `vars-net.schema.json`)
+The network topology, CIDRs, VLANs, and VIP (Virtual IP) pools are strictly governed by the `#Network` facet schema defined in [`mxc/module/schema/mxc/cluster.cue`](module/schema/mxc/cluster.cue). This layout aligns directly with NetBox IPAM export formats, allowing clean synchronization with automated infrastructure registers. Treat the CUE network definitions as **NetBox IPAM data in minimalist, repo-resident form**: NetBox may act as the source for cluster/location networking, and a future adapter direction exports compiled network data back into NetBox (plus derived artifacts: IP/port connection matrices, Backstage catalog entries, diagrams).
 *   **Key Fields**: `dns`, `vips`, `vlans`, `lb_pools`, `site`, `location`.
 *   **Editor Autocomplete**: Auto-generated into `mxc/docs/generated-schema/vars-net.schema.json` via our schema-exporter to provide instant YAML diagnostics and validations.
 
-### 4. Kubernetes Cluster platform Schema (`#WithKube` ➔ `vars-k8s.schema.json`)
-The Kubernetes distribution type, global container environments, storage classes, and ingress base-annotations are modeled by the `#WithKube` / `#KubeSpec` schema in [`mxc/module/schema/cluster.cue`](module/schema/cluster.cue) and [`mxc/module/schema/mxc/cluster.cue`](module/schema/mxc/cluster.cue).
-*   **Key Fields**: `type` (enum of talos, k3s, microk8s, etc.), `namespaces`, `storage` (default/local/performance class), `ingress` (class, global annotations).
-*   **Editor Autocomplete**: Auto-generated into `mxc/docs/generated-schema/vars-k8s.schema.json` to enable automated linting for platform changes in `vars-k8s.yml`.
+### 4. Node Defaults Symmetry & Runtime Domains (`#Defaults` across `#Cluster`, `#Location`, `#App`)
+The node-level defaults — runtime details, Kubernetes distribution, global container environments, storage classes, and ingress base-annotations — are modeled by the `#Defaults` primitive defined in [`mxc/module/schema/mxc/defaults.cue`](module/schema/mxc/defaults.cue).
+
+**Layering rule.** `module/schema/` is the BASE package (projection, merge, upstream types). `module/schema/mxc/` is the MODEL package (`#App`, `#Cluster`, `#Defaults`, `#Topology`, `runtimes/`). The base may import the model; the model must NOT import the base package. Consumers import the model directly: `mxc "github.com/epcim/mxc/schema/mxc"` and `mxc.#App`, `mxc.#Cluster`; the base path `github.com/epcim/mxc/schema` carries only base symbols (`#BaseAppAdapter`, `#BaseProjection`, merge, imports, external). The old re-export envelopes were deleted on 2026-11-25 (AD-035 "Layering"): the base path does not re-export model symbols (`schema.#App` does not resolve), and `schema/runtimes` is gone.
+
+The `defaults` key is typed by `#Defaults` symmetrically across all architectural layers (AD-030):
+* **`#Cluster.defaults?: #Defaults`**: Configures the runtime constraints and capabilities for a specific compute cluster (e.g. storage classes, ingress controller, distribution).
+* **`#Location.defaults?: #Defaults`**: Establishes node defaults and constraints at the site, region, or datacenter level (inherited by nested sub-locations and clusters).
+* **`#App.defaults?: #Defaults`**: Specifies workload-level runtime constraints or adapter bindings.
+
+**Uniform merge contract (AD-030)**: a node's `defaults.<domain>` merges into every app in scope, for every domain. The app value wins. Maps fill absent fields. An app list wins; an absent app list takes the default. Unused merged values are acceptable (the Infisical URL ships to all apps, even when an app never reads it). The resolver pre-plane (AD-031) applies the contract, per domain and explicit. No generic recursive walk.
+
+#### Typed Runtime Domains & Profiles:
+* **Core Domains**: Defined under [`schema/platforms/`](module/schema/platforms/) (the directory keeps its name, AD-030):
+  - `k8s`: Kubernetes runtime (`distribution`, `namespaces`, `storage`, `ingress`, `networkPolicies`).
+  - `compose`: Docker Compose runtime constraints.
+  - `aws`: AWS cloud settings.
+  - `k0rdent`: Mirantis K0rdent service catalog parameters.
+* **Consolidated Reference Profiles**:
+  - `schema.#DefaultsMxc`: Standard MXC production profile.
+  - `schema.#DefaultsMxcLab`: Homelab profile with local-path / Kwok / lab defaults.
+* **Migration**: AD-030 is a hard rename with no alias window. Write `mxc.#Cluster & { defaults: mxc.#DefaultsMxcLab & { ... } }` (import `"github.com/epcim/mxc/schema/mxc"`). The deprecated `#WithPlatform` stub stays commented out in `schema/mxc/cluster.cue`.
+* **Editor Autocomplete**: Auto-generated into `mxc/docs/generated-schema/vars-k8s.schema.json` to enable automated linting for runtime defaults in `vars-k8s.yml`.
 
 ### 5. Workload Classification & The "Everything is a Template" Principle
 In MXC, we treat **every deployment as wrapped in an adapter template (scaffolding)**. 
@@ -299,8 +371,8 @@ To make standard editors (VSCode, Neovim, etc.) recognize and validate compiled 
 just mxc::schema-export
 ```
 This task automatically evaluates our custom schemas at the package level inside the `mxc/` context directory and dumps them directly as standard Draft-07/2020-12 JSON Schema definitions under `mxc/module/schema/`:
-*   `#WithNetwork` ➔ [`mxc/docs/generated-schema/vars-net.schema.json`](docs/generated-schema/vars-net.schema.json)
-*   `#WithKube` ➔ [`mxc/docs/generated-schema/vars-k8s.schema.json`](docs/generated-schema/vars-k8s.schema.json)
+*   `#Network` ➔ [`mxc/docs/generated-schema/vars-net.schema.json`](docs/generated-schema/vars-net.schema.json)
+*   `#KubeSpec` ➔ [`mxc/docs/generated-schema/vars-k8s.schema.json`](docs/generated-schema/vars-k8s.schema.json)
 *   `#ClusterConfig` ➔ [`mxc/docs/generated-schema/mxc-cluster.schema.json`](docs/generated-schema/mxc-cluster.schema.json) (useful for full autocompletion on static variables or outputs)
 
 ### ⚠️ Syntactic Constraint
@@ -324,22 +396,27 @@ Currently, these adapter definitions reside in `template/kluctl/` inside the rep
 
 ## 🔐 Secrets Resolution Strategy & Future-Proofing
 
-To maintain absolute security and compiler decoupling:
-*   **Zero Secret Leakage in CUE**: All CUE definitions and compiled metadata remain completely free of plain-text passwords or tokens.
-*   **Decryption Isolation**: The parameter-compilation step (CUE) remains fully decoupled from decryption keys (SOPS), leaving secrets processing entirely to the deployer-level runtime.
+### Provider-Neutral MXC Contract
 
-### Current Implementation: Jinja Placeholders
-For current Kluctl deployments, secret parameters are outputted from CUE as standard Jinja placeholders (e.g. `'{{ secrets.infra.notifications.pass }}'`). This is a perfectly acceptable, secure, and lightweight approach for our active layout:
+To maintain security and compiler decoupling:
+* **Secret content belongs to the application contract**: Workload stacks declare typed fields under `secrets:` (for example `secrets: admin: {username: string, password: string}`). The fields describe the credential data required by the app.
+* **The contract is provider-neutral**: Do not put Flux, SOPS, ESO, CSI, Kubernetes Secret names, vault paths, secret object names, or mount details inside reusable application secret schemas. These are delivery bindings owned by the selected platform/runtime adapter.
+* **Separate references from content**: A runtime may map contract fields to a native Helm `existingSecret` value, Kubernetes `SecretKeyRef`, ESO-managed Secret, or CSI-mounted file. Put such values in adapter-specific config or environment integration, not in the application content contract.
+* **Zero plaintext leakage**: CUE definitions and exported workload metadata MUST NOT contain plaintext passwords or tokens. A deployment pipeline may carry secret references or securely sourced values only at the runtime boundary.
+* **Provider capability is node configuration**: `defaults.k8s.secrets.provider` declares which delivery integrations are available. It does not change the application contract and is not an encryption setting.
+
+SOPS is an at-rest encryption format, not an application secret provider. Flux Kustomize-controller decryption is one runtime-specific way to materialize encrypted Kubernetes Secret resources. ESO, CSI, or another supported adapter may satisfy the same application contract without changing the workload stack.
+
+### Legacy Kluctl Binding: Jinja Placeholders
+For existing Kluctl deployments only, secret parameters may cross the adapter boundary as Jinja placeholders (e.g. `'{{ secrets.infra.notifications.pass }}'`):
 1.  **Security**: Kept safe via SOPS-encrypted files (`vars-sec.yml`).
 2.  **Runtime Handoff**: Kluctl decrypts the secrets locally and uses Jinja to replace placeholders natively at apply-time.
+3.  **Scope**: This is a Kluctl adapter technique only. Do not use Jinja placeholders as the reusable application's secret contract or as a default field value for new provider-neutral schemas.
 
-### Where to Place the Placeholder: `#AppCore.secrets` vs. Inline ENV
-Two valid places exist for a Jinja secret placeholder — pick based on whether the value is a **single, direct key/value assignment** or needs to be **referenced more than once / overridden per-instance**:
+### Typed Contract and Legacy Kluctl Binding
+Declare required or optional credential content in the reusable stack's `secrets` contract. Keep delivery references in the platform/runtime layer. For a legacy Kluctl deployment, Jinja placeholders may bind an environment value at the Kluctl boundary, either inline for a single use or from the contract when the field is shared or overridden per instance. Do not use Jinja placeholders as CUE contract defaults.
 
-*   **Inline directly on the ENV var, at `cluster-home-mxc` level** (e.g. `mxc-library` stack's `context...env.EMBY_SMTP_HOST` overridden in `cluster-home-mxc/apps-media.cue`): correct default when the secret is a simple single-assignment key/value pair, consumed exactly once, with no need to thread it through any other part of the same struct (kustomize generators, multiple env vars, etc). Most app-specific credentials (SMTP, API tokens) fit this case — don't introduce a schema field just to hold a value used in exactly one place.
-*   **`#AppCore.secrets` schema field, declared in the `mxc-library` stack itself** (e.g. `netbird.cue`'s `secrets.setup_key`, `silo.cue`'s `secrets.secretKey`): reserved for when the value must be **referenced more than once inside the same struct** (netbird's `setup_key` also drives `kustomize.secretGenerator.literals`) or must be **overridable per-instance from `cluster-home-mxc`** (netbird's `home-gateway1`/`home-gateway2` each override `secrets.setup_key` with a different peer key). The field's CUE default is still the same Jinja placeholder convention — this is purely about giving cluster-home-mxc a single named override point, not a different resolution mechanism.
-
-### 🛡️ Least-Privilege Secret Isolation & The Flat App Namespace
+### 🛡️ Legacy Kluctl Secret Scope Isolation & the Flat App Namespace
 
 To resolve variable-shadowing conflicts inside the deployment runtime (Kluctl/Jinja) while maintaining secure, category-independent models:
 
@@ -349,7 +426,7 @@ To resolve variable-shadowing conflicts inside the deployment runtime (Kluctl/Ji
     ```cue
     // mxc-library/stacks/media/silo.cue
     secrets: {
-        secretKey: string | *"{{ secrets.silo.secretKey }}"
+        secretKey: string
     }
     ```
 4.  **Target Mapping / Bridge**: In `deployment.yml`, we bridge the legacy categorized secret values (stored in `vars-sec.yml` under `secrets.media.silo`) straight into the flat namespace the app expects:
@@ -365,18 +442,8 @@ To resolve variable-shadowing conflicts inside the deployment runtime (Kluctl/Ji
     ```
     This elegant pattern ensures complete isolation, prevents shadowing conflicts, and keeps legacy files pristine!
 
-### Future-Proofing: Migrating to Non-Jinja Secret Engines
-If we migrate to a non-Jinja deployment engine (like Mirantis K0rdent or native Kubernetes operators), **these Jinja secret placeholders can be globally replaced by alternative secret-resolution methods with zero impact on the CUE compiler core**:
-
-1.  **Kubernetes ExternalSecrets (Recommended)**:
-    *   *Mechanism*: Replace placeholders with standard environment mappings pointing to an `ExternalSecret` or a standard K8s Secret resource.
-    *   *Result*: Deploys K8s resources referencing static secrets generated out-of-band by a Vault/SOPS operator.
-2.  **SealedSecrets / SOPS Operators**:
-    *   *Mechanism*: Map parameters to inline Secret values encrypted beforehand using Bitnami SealedSecrets or decrypted inline via a cluster-side SOPS operator.
-3.  **CUE Decryption Plugins (Sops-CUE)**:
-    *   *Mechanism*: Integrate CUE's emerging custom tool functions or local scripts to decrypt `vars-sec.yml` files directly inside CUE, outputting final values securely to restricted target pipelines.
-
-This design guarantees that our core parameters model remains independent of any single secret-management technology.
+### Runtime Secret Delivery Choices
+Secret delivery is a runtime binding of the provider-neutral app contract. An adapter may resolve a field from an ESO store, mount it through CSI, reference a Kubernetes Secret, or use another supported platform capability. SOPS may encrypt a Kubernetes resource at rest; it does not change the application contract. The CUE compiler does not decrypt secrets.
 
 ---
 
@@ -621,48 +688,90 @@ Run through this before finishing any edit that touches an `mxc-library/stacks/*
 
 When upgrading older cluster configurations, library stacks, or adapter projections, follow this agent migration playbook:
 
-### 1. Workload Declarations (`apps.cue`): `#AppCore` ➔ `#AppMxc`
-* **Change**: `#AppCore` is superseded by `#AppMxc` (unification of pristine `#App` with container intent facets `mxc.#AppSpec`).
+### 1. Workload Declarations (`apps.cue`): `#AppCore` ➔ `#App`
+* **Change**: `#AppCore` is superseded by `#App` (unification of pristine `#App` with container intent facets `mxc.#AppSpec`).
 * **Migration**:
   ```cue
   // Before:
   my_app: schema.#AppCore & { ... }
   // After:
-  my_app: schema.#AppMxc & { ... }
+  my_app: schema.#App & { ... }
   ```
 
-### 2. Cluster Descriptors (`globals.cue` / `vars-env.cue`): `#ClusterConfig` / `#Cluster & #WithPlatform` ➔ `#ClusterMxc`
-* **Change**: Cluster definitions use `#ClusterMxc` (`#Cluster & mxc.#WithNetwork & #WithApps`). Platform profiles (`#PlatformMxc` or `#PlatformMxcLab`) are placed directly under `cluster.platform`.
+### 2. Cluster Descriptors (`globals.cue` / `vars-env.cue`): `#ClusterConfig` / `#Cluster & #WithPlatform` ➔ `#Cluster`
+* **Change**: Cluster definitions use `#Cluster`; `network?` and `apps?` are optional fields of that one type. Default profiles (`#DefaultsMxc` or `#DefaultsMxcLab`) are placed directly under `cluster.defaults` (AD-030).
 * **Migration**:
   ```cue
   // Before:
   C=cluster: schema.#Cluster & schema.#WithPlatform & {
-      platform: schema.#PlatformMxcLab & { ... }
+      defaults: schema.#DefaultsMxcLab & { ... }
   }
   // After:
-  C=cluster: schema.#ClusterMxc & {
-      platform: schema.#PlatformMxcLab & { ... }
+  C=cluster: mxc.#Cluster & {
+      defaults: schema.#DefaultsMxcLab & { ... }
   }
   ```
 
-### 3. Storage Adapters (`fixtures.cue`): `#Storage.appSpec` ➔ `schema.#AppMxc`
-* **Change**: Pristine `#App` is agnostic and does not declare container storage. Adapters evaluating storage volumes must type their input as `schema.#AppMxc` (or `mxc.#AppSpec`).
+### 3. Storage Adapters (`fixtures.cue`): `#Storage.appSpec` ➔ `schema.#App`
+* **Change**: Pristine `#App` is agnostic and does not declare container storage. Adapters evaluating storage volumes must type their input as `schema.#App` (or `mxc.#AppSpec`).
 * **Migration**:
   ```cue
   // In adapter fixtures.cue:
   #Storage: {
-      appSpec: schema.#AppMxc
+      appSpec: schema.#App
       ...
   }
   ```
 
-### 4. Fleet Management: Standalone (`#ClusterMxc`) vs. Hierarchical Topology (`#Topology`)
-* **Change**: Multi-cluster, multi-region cloud (AWS/GCP), and edge sites use `schema.#Topology` and recursive `schema.#Location` blocks (see [`docs/topology.md`](docs/topology.md) and [`examples/topology-multicloud/`](examples/topology-multicloud/)).
-* **Migration**: Standalone clusters remain direct `#ClusterMxc` without dummy topology wrappers; fleet setups wrap locations under `topology: schema.#Topology & { ... }`.
+### 4. Fleet Management: Standalone (`#Cluster`) vs. Hierarchical Topology (`#Topology`)
+* **Change**: Multi-cluster, multi-region cloud (AWS/GCP), and edge sites use `schema.#Topology` and recursive `schema.#Location` blocks (see [`docs/topology.md`](docs/topology.md) and [`demo/topology-multicloud/`](demo/topology-multicloud/)).
+* **Migration**: Standalone clusters remain direct `#Cluster` without dummy topology wrappers; fleet setups wrap locations under `topology: mxc.#Topology & { ... }`.
 
 ### 5. Automated Agent Migration Skill
 For automated agent-driven upgrades across repositories, refer to the local migration skill at:
 * [`.agents/skills/mxc-migration/SKILL.md`](.agents/skills/mxc-migration/SKILL.md)
+
+### 6. Reference Implementations & Phased Deprecation
+* **Full-Featured Best-Practice (`cluster-home-mxc/`)**: Serves as the primary reference implementation for real-world deployments with all platform features active (MicroK8s, Traefik, categorized apps, Reloader annotations, SOPS secrets). Look here first when diagnosing schema interactions or writing advanced integrations.
+* **Self-Contained Standalone (`demo/cluster-standalone/`)**: Serves as the zero-external-dependency baseline for CI and offline compiler testing.
+* **Cluster-Local Boilerplate (`demo/chart-boilerplate/`)**: Shows the two mechanisms a cluster directory uses to avoid repeating itself: a `#ChartBoilerplate` mixin in a cluster-local package, and an `endpoints` table read by several apps. The mixin stays open at every level; the closed contract stays `#App`. See AD-036.
+* **Backward-Compatibility Aliases**: To support gradual migration across external stack libraries (`mxc-library`), backward-compatibility aliases (`#AppCore: #App`) are maintained in `module/schema/`. The `platform` → `defaults` key rename (AD-030) is a deliberate exception: it is one hard pass with no alias window. Always follow the 3-step phased deprecation pattern before removing any other schema symbol.
+
+---
+
+## 🧪 Justfile & Recipe Testing (Both Layers, Every Time)
+
+Any change to a `.just` recipe is validated at BOTH layers before the turn ends. "Works in the shell" is NOT "works in just" — each layer has its own parser and its own failure classes (a bash-valid heredoc at column 0 terminates the recipe for just's parser and breaks the whole file with `unknown start of token`).
+
+1. **justfile layer (mandatory):** run a real `just` binary — `just --list` (parses the whole import/mod chain) and then invoke the touched recipe. If no `just` exists in the environment, fetch the static musl release binary once (`github.com/casey/just/releases`, `just-<ver>-x86_64-unknown-linux-musl.tar.gz`); it runs anywhere, no install needed.
+2. **Interpreter layer (mandatory):** syntax-check the recipe body in its shebang language. Extract the body the way just does it (strip the recipe's leading indent), then `bash -n` (or `fish -n` for fish recipes). Never eyeball syntax.
+3. **Functional stubs, never live clusters:** invoke recipes with a temp `PATH` holding stub `flux`/`kubectl`/`stern` executables that print known tables (including an overlong line) and exit 0/1 on demand. Force narrow widths via `COLUMNS=60` and assert no report line exceeds it. Agent sessions never talk to a live cluster to test a recipe.
+4. **Recipe body lines keep their indentation.** A column-0 line ends the recipe. Prefer plain `echo` lines over heredocs inside recipes; if a heredoc is truly needed, indent its content AND terminator by the recipe indent (just strips it; the interpreter then sees them at column 0).
+5. **Prefer bash shebangs for non-trivial recipe logic.** Fish burned us repeatedly here: `test` silently discards empty-string arguments (`test "" -ge 80` can evaluate true), `set VAR $empty_list` ERASES the variable, and a token containing an empty-list variable vanishes entirely (a `cut -c1-$VAR` degenerated into a bare `cut`). Cross-platform notes: do not use `cut` for character clipping (BSD vs GNU differ) — use `awk substr`; propagate report exit codes through wrapper functions with `${PIPESTATUS[0]}`.
+
+### Size and ownership rules (moved from the parent repo 2026-11-23)
+
+1. **A recipe is a dispatcher, not a program.** 3–15 lines. Keep the
+   logic in the recipe itself (fish, jq, cue); do not add helper files
+   under `mxc/module/lib/` for the published module — they end up
+   distributed.
+2. **One source of truth per model query.** A CUE expression used by
+   more than one recipe lives in one place (`APP_INDEX_EXPR` in
+   `mxc/module/mxc.just`). Literal `#` never appears in a justfile
+   string; use the `\u0023` escape inside the CUE text.
+3. **Model identity is `category/appKey`.** The namespace is where the
+   payload lands, not part of an address. Never build a selector out of
+   it.
+4. **Never claim unverified behaviour.** Run the exact command, in both
+   the success and the failure path, before reporting a result. A
+   selector or index change must also keep `just mxc::test::all` green;
+   add a self-contained gate for any new query.
+5. **Debugging time is part of the task.** When a change touches
+   addressing, rendering or export, budget for a full pass over: bare
+   key, `category/appKey`, category-only, wrong plane, unknown name.
+   Three regressions in this area (guarded namespace index, rendered
+   FLUX column, resolver/export format mismatch) each cost a
+   user-visible broken command.
 
 ---
 
@@ -671,3 +780,5 @@ For automated agent-driven upgrades across repositories, refer to the local migr
 1. **Verify Compilation:** Ensure `just mxc::validate` and `just mxc::export` run in milliseconds with zero warnings and exit with **code 0**.
 2. **Review Output:** Run `just mxc::export` and visually inspect that all default container ports are resolved, FQDNs are properly computed, and storage classes are correctly assigned.
 3. **Never Manual Edit vars.yml:** If you need to change a port, volume, or IP, update it in the **CUE input source files** (`cluster-home-mxc/vars-env.cue` or schemas), then run `just mxc::export` to regenerate the output. Do not edit `cluster-home-mxc/vars.yml` directly.
+4. **Validate against `mxc/demo`:** Any implementation under `mxc/` MUST be validated against the self-contained examples in `mxc/demo/`. Every new feature/schema MUST add its structure there as well (fixture, app, or projection consumer) so it stays covered by the future test suite and CI. A feature that only exists in a real cluster directory is not testable in CI. No new feature ships without an example proving it. If you did not touch `mxc/module/`, this check is N/A.
+5. **Test recipe edits at both layers:** Any `.just` change MUST pass the justfile layer (`just --list` + invoking the touched recipe with a real `just` binary), the interpreter layer (syntax check of the dedented body), and a functional stub run — see **🧪 Justfile & Recipe Testing** above. A recipe change that was only read or reasoned about is not done.

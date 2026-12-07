@@ -8,7 +8,7 @@ This guide explains MXC's two primary operational patterns: **Standalone Single-
 
 | Feature | Pattern 1: Standalone Cluster | Pattern 2: Hierarchical Topology |
 | :--- | :--- | :--- |
-| **Root Schema** | [`schema.#ClusterMxc`](file:///Users/p.michalec/Workspace/gitea/gitops-infra/mxc/module/schema/cluster.cue#L38) or [`schema.#Cluster`](file:///Users/p.michalec/Workspace/gitea/gitops-infra/mxc/module/schema/cluster.cue#L10) | [`schema.#Topology`](file:///Users/p.michalec/Workspace/gitea/gitops-infra/mxc/module/schema/topology.cue#L34) + [`schema.#Location`](file:///Users/p.michalec/Workspace/gitea/gitops-infra/mxc/module/schema/topology.cue#L12) |
+| **Root Schema** | [`mxc.#Cluster`](file:///Users/p.michalec/Workspace/gitea/gitops-infra/mxc/module/schema/cluster.cue#L38) or [`mxc.#Cluster`](file:///Users/p.michalec/Workspace/gitea/gitops-infra/mxc/module/schema/cluster.cue#L10) | [`mxc.#Topology`](file:///Users/p.michalec/Workspace/gitea/gitops-infra/mxc/module/schema/topology.cue#L34) + [`mxc.#Location`](file:///Users/p.michalec/Workspace/gitea/gitops-infra/mxc/module/schema/topology.cue#L12) |
 | **Target Use Case** | Single homelab cluster, isolated development environment, edge box | Multi-region cloud fleets, multi-site edge networks, global platforms |
 | **Structure** | Flat, direct cluster parameters | Tree: `Topology -> Location(s) -> Cluster(s) -> App(s)` |
 | **Location Field** | Optional IPAM string metadata (`network.location?: string`) | Recursive nesting node (`location?: [string]: #Location`) |
@@ -16,7 +16,7 @@ This guide explains MXC's two primary operational patterns: **Standalone Single-
 
 ---
 
-## 📦 Pattern 1: Standalone Single-Cluster (`#ClusterMxc`)
+## 📦 Pattern 1: Standalone Single-Cluster (`#Cluster`)
 
 When managing a dedicated, self-contained cluster (e.g. `cluster-home-mxc` or a standalone dev cluster), you **do not need** a topology or dummy location wrapper. 
 
@@ -27,11 +27,11 @@ The cluster is defined directly at the root of your workspace:
 package mxc
 
 import (
-	"github.com/epcim/mxc/schema"
+	"github.com/epcim/mxc/schema/mxc"
 	adp_kluctl "github.com/epcim/mxc/adapters/kluctl"
 )
 
-C=cluster: schema.#ClusterMxc & {
+C=cluster: mxc.#Cluster & {
 	clusterName: "cluster-standalone"
 	environment: "development"
 	network: {
@@ -42,7 +42,7 @@ C=cluster: schema.#ClusterMxc & {
 	}
 	apps: {
 		home: {
-			homarr: schema.#AppMxc & {
+			homarr: mxc.#App & {
 				appName: "homarr"
 				adapter: "kluctl"
 				image: repository: "ghcr.io/ajnart/homarr"
@@ -67,18 +67,18 @@ cue export ./... -e 'adapters.kluctl.output' --out yaml > vars.yml
 
 ## 🌐 Pattern 2: Hierarchical Multi-Cluster Topology (`#Topology`)
 
-When orchestrating a fleet of clusters across multiple cloud providers (AWS, GCP) and regional/edge locations (e.g., Frankfurt, Prague), use [`schema.#Topology`](file:///Users/p.michalec/Workspace/gitea/gitops-infra/mxc/module/schema/topology.cue#L34):
+When orchestrating a fleet of clusters across multiple cloud providers (AWS, GCP) and regional/edge locations (e.g., Frankfurt, Prague), use [`mxc.#Topology`](file:///Users/p.michalec/Workspace/gitea/gitops-infra/mxc/module/schema/topology.cue#L34):
 
 ```cue
 // topology.cue
 package mxc
 
 import (
-	"github.com/epcim/mxc/schema"
+	"github.com/epcim/mxc/schema/mxc"
 	adp_kluctl "github.com/epcim/mxc/adapters/kluctl"
 )
 
-topology: schema.#Topology & {
+topology: mxc.#Topology & {
 	name: "global-fleet"
 	
 	// Global environment variables and platform defaults
@@ -91,7 +91,7 @@ topology: schema.#Topology & {
 				"aws-us-east-2": {
 					platform: env: CLOUD_PROVIDER: "aws"
 					cluster: {
-						"aws-prod01": schema.#ClusterMxc & {
+						"aws-prod01": mxc.#Cluster & {
 							clusterName: "aws-prod01"
 							environment: "production"
 							network: domain: "prod01.ohio.aws.apealive.net"
@@ -105,7 +105,7 @@ topology: schema.#Topology & {
 			location: {
 				"site-prague": {
 					cluster: {
-						"edge-prg01": schema.#ClusterMxc & {
+						"edge-prg01": mxc.#Cluster & {
 							clusterName: "edge-prg01"
 							environment: "production"
 							network: domain: "edge01.prg.apealive.net"
@@ -139,5 +139,5 @@ cue export ./topology.cue -e 'adapters.aws_prod01.kluctl.output' --out yaml
 
 ## 🎯 Summary Rules
 
-1. **For single clusters**: Use [`#ClusterMxc`](file:///Users/p.michalec/Workspace/gitea/gitops-infra/mxc/module/schema/cluster.cue#L38) directly. No dummy location or topology overhead is required.
+1. **For single clusters**: Use [`#Cluster`](file:///Users/p.michalec/Workspace/gitea/gitops-infra/mxc/module/schema/cluster.cue#L38) directly. No dummy location or topology overhead is required.
 2. **For multi-cluster platforms**: Use [`#Topology`](file:///Users/p.michalec/Workspace/gitea/gitops-infra/mxc/module/schema/topology.cue#L34) with nested [`#Location`](file:///Users/p.michalec/Workspace/gitea/gitops-infra/mxc/module/schema/topology.cue#L12) to inherit platform configurations and project individual cluster manifests.

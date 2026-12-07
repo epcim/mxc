@@ -16,3 +16,10 @@
 /external/
 /mxc-library/
 walkthrough.md
+.cross/
+.pi/
+schema.bkp/
+module/zzprobe/
+.opencode/
+sbxenv.yaml
+opencode.yaml

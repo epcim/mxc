@@ -147,9 +147,9 @@ Create a CUE file importing the published schema:
 ```cue
 package consumer
 
-import schema "github.com/epcim/mxc/schema:schema"
+import mxc "github.com/epcim/mxc/schema/mxc"
 
-app: schema.#AppCore & {
+app: mxc.#App & {
 	appName:    "example"
 	deployment: "kluctl"
 	ports:      {}

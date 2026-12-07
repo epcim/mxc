@@ -2,6 +2,24 @@
 
 This document tracks planned architectural refactors, automations, and enhancements designed to reduce maintenance overhead and make the MXC compilation kernel resilient and self-sustaining without frequent updates.
 
+> **Status (2026-11-17):** this tracker is superseded by
+> [`AD-028`](../docs/ARCH_DECISIONS.md) (universal `#App` contract, thin dispatch,
+> pinned upstream schemas) and [`AD-034`](../docs/ARCH_DECISIONS.md) (`#App` contract
+> vocabulary). Parts of Task 1.1/1.2 landed through the engine-block split and
+> `kustomize.overlays`; Task 2.3 is deferred by user decision. New work goes to
+> AD-028/AD-034, not to this file.
+>
+> **Pointer (2026-11-24)**: [`AD-048`](../docs/ARCH_DECISIONS.md) — replace the
+> `kustomize.overlays` extension key with a typed app-level `resources` field
+> (PENDING REVIEW). `kustomize.overlays` becomes a loud export error after the
+> migration window.
+>
+> **Pointer (2026-11-24)**: [`AD-049`](../docs/ARCH_DECISIONS.md) - app-level
+> `dependsOn` on `#App` (FUTURE, deferred; helm-controller native
+> `spec.dependsOn` for charted apps, `#FluxKustomization.dependsOn` for
+> chartless, compile-time resolution + cycle rejection, kluctl gate rejects
+> it initially). Implement only on the recorded trigger.
+
 ---
 
 ## 🚀 The Core Challenge: High-Frequency Projection Updates
@@ -45,8 +63,8 @@ Currently, [`mxc/module/adapters/kluctl/projection.cue`](module/adapters/kluctl/
     | Target | Legacy Interface | New Standard | Week 1: Migration (Due Day 7) | Week 2: Cleanup (Due Day 14) |
     |---|---|---|---|---|
     | **1. Export Key** | `mxc_vars` | `adapters.kluctl.output` | Migrate cluster `vars-env.cue` & CI to `adapters.<target>.output` | Remove `mxc_vars` alias; default export to adapter output |
-    | **2. Workload Platform Escape Hatches** | Root `kustomize`, `k0rdent`, `helmChart` on `#App` | `platform.k8s.kustomize`, `platform.k0rdent`, `platform.k8s.helmChart` | Migrate `mxc-library` stacks to `platform: { k8s: { ... } }` | Remove root-level bridge from `#AppMxc` |
-    | **3. Core App Contract Naming** | `#AppCore`, `#AppSimple` | `#App` (minimal) & `#AppMxc` (container facet) | Update all library stack definitions to `#AppMxc` / `#App` | Remove `#AppCore` backward-compatibility alias |
+    | **2. Workload Platform Escape Hatches** | Root `kustomize`, `k0rdent`, `helmChart` on `#App` | `platform.k8s.kustomize`, `platform.k0rdent`, `platform.k8s.helmChart` | Migrate `mxc-library` stacks to `platform: { k8s: { ... } }` | Remove root-level bridge from `#App` |
+    | **3. Core App Contract Naming** | `#AppCore`, `#AppSimple` | `#App` (minimal) & `#App` (container facet) | Update all library stack definitions to `#App` / `#App` | Remove `#AppCore` backward-compatibility alias |
     | **4. OCI Artifact Identifiers** | `core`, `library` | `mxc`, `mxc-library` | Update all external CI workflows & documentation | Remove `core`/`library` aliases from `mxc.just` |
     | **5. Legacy Facet Imports** | `schema/mxc_k8s`, `schema/mxc_platform` | `schema/mxc` (`package mxc`) | Audit and migrate external imports to `schema/mxc` | Seal `schema/mxc` package layout |
 
@@ -65,3 +83,11 @@ Currently, [`mxc/module/adapters/kluctl/projection.cue`](module/adapters/kluctl/
 *   **Action Items**:
     1.  Implement a lightweight CI verification stage using the KRM transformer model to ingest fully rendered YAML manifests and execute policy checking (`cue vet`) downstream.
     2.  This separates the generation concerns (which can use simple pass-throughs) from validation concerns (which can enforce strict constraints on final flat manifests), preventing compilation latency at scale.
+
+### ⬜ Task 2.3: Local Chart Rendering Diff (Kluctl-Style)
+*   **Concept**: render the exported `HelmRelease` charts locally (helm template / `flux build`) so the fully rendered workload manifests (Deployment, Service, Ingress, …) can be `kubectl diff`-ed against the cluster — the same loop Kluctl runs with `helm-rendered.yaml`. Today `mxc::flux-diff` proves the HelmRelease OBJECT matches, not the workload the chart produces (AD-037).
+*   **Action Items**:
+    1.  Render one app's chart locally from the exported HelmRelease (values, chart ref, postRenderers included).
+    2.  `kubectl diff --server-side` the rendered objects per app; wire as `just mxc::flux-render-diff <app>`.
+    3.  Decide chart availability offline (registry pull through the network policy) and how templates that read Infisical-delivered secret references are handled (placeholder values, skip-diff list).
+*   **Status**: deferred by user decision, 2026-11-17 ("not needed now").

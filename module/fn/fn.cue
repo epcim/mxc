@@ -16,8 +16,8 @@ package fn
 //     fn.#Pick & { #src: spec, #keys: ["helmChart", "kustomize", "secrets"] }
 //   }
 #Pick: {
-	#src:   _
-	#key?:  string
+	#src:  _
+	#key?: string
 	#keys?: string | [...string]
 
 	let _keyList = [
@@ -48,7 +48,7 @@ package fn
 #Get: {
 	#in:      _
 	#default: _ | *null
-	out: [if #in != _|_ { #in }, #default][0]
+	out: [if #in != _|_ {#in}, #default][0]
 }
 
 // #GetNamespace resolves the namespace from an application spec with fallback.
@@ -66,8 +66,8 @@ package fn
 	#spec:    _
 	#default: string | *"default"
 	out: [
-		if (#spec & {kustomize: namespace: string}).kustomize.namespace != _|_ { (#spec & {kustomize: namespace: string}).kustomize.namespace },
-		if (#spec & {namespace: string}).namespace != _|_ { (#spec & {namespace: string}).namespace },
+		if (#spec & {kustomize: namespace: string}).kustomize.namespace != _|_ {(#spec & {kustomize: namespace: string}).kustomize.namespace},
+		if (#spec & {namespace: string}).namespace != _|_ {(#spec & {namespace: string}).namespace},
 		#default,
 	][0]
 }

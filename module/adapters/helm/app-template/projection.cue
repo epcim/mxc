@@ -7,17 +7,20 @@ import (
 	"github.com/epcim/mxc/schema/mxc"
 )
 
-// Helper to project an abstract #App (or container-specialized #AppMxc) to standard bjw-s app-template values format
+// Helper to project a container-specialized #App to standard bjw-s app-template values format.
+// AD-034 rule 1: the input is #App, not #AppIdentity. The projection reads the
+// container keys (image, ports, expose), which live in the #AppContainer
+// facet; #AppIdentity alone is closed and does not have them.
 #Projection: {
-	appSpec: schema.#App
-	cluster: schema.#Cluster
+	appSpec: mxc.#App
+	cluster: schema.#ClusterFacet
 
 	let domain = [
 		if cluster.domain != _|_ {cluster.domain},
 		if (cluster & {network: domain: string}).network.domain != _|_ {cluster.network.domain},
 		"cluster.local",
 	][0]
-	let _k8sIngress = (cluster & {platform: k8s: ingress: {}}).platform.k8s.ingress
+	let _k8sIngress = (cluster & {defaults: k8s: ingress: {}}).defaults.k8s.ingress
 	let _defaultIngressClass = [if _k8sIngress.class != _|_ {_k8sIngress.class}, "traefik"][0]
 	let _ingressAnnotations = [if _k8sIngress.annotations != _|_ {_k8sIngress.annotations}, {}][0]
 
@@ -30,12 +33,16 @@ import (
 
 	// The generated bjw-s app-template values structure
 	output: {
-		// Single container workload projection block (for #AppMxc containerized apps)
+		// Single container workload projection block (for #App containerized apps)
 		if isAppMxc {
-			let _appContainer = (appSpec & mxc.#AppContainer)
-			let _image = (_appContainer & {image: {}}).image
-			let _ports = (_appContainer & {ports: {}}).ports
-			let _expose = (_appContainer & {expose: {}}).expose
+			// AD-034 rule 1: #AppContainer is closed now, so unifying it with
+			// the app via `&` would close to the intersection and reject the
+			// non-container keys. appSpec is already typed #App, which
+			// embeds the facet; the pre-unification reads below carry the
+			// same types without the narrowing hop.
+			let _image = (appSpec & {image: {}}).image
+			let _ports = (appSpec & {ports: {}}).ports
+			let _expose = (appSpec & {expose: {}}).expose
 
 			// 1. Generate standard app-template controllers & containers structure
 			controllers: main: containers: main: {
@@ -79,9 +86,13 @@ import (
 							className: _customClass
 							let defaultFqdn = "\(appSpec.appName).\(domain)"
 							let _customFqdn = (v & {fqdn: *"" | string}).fqdn
+
+							// AD-034 rule 4: one FQDN source. The port-level
+							// fqdn is the most specific statement, then the app
+							// root, then the derived default.
 							let _targetHost = [
-								if appSpec.appFqdn != _|_ {appSpec.appFqdn},
 								if _customFqdn != "" {_customFqdn},
+								if appSpec.appFqdn != _|_ {appSpec.appFqdn},
 								defaultFqdn,
 							][0]
 							hosts: [{

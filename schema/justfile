@@ -1,0 +1,415 @@
+# MXC schema catalog: fetch and convert pinned upstream schemas.
+#
+# This is a self-contained tool directory inside the mxc repository. It owns
+# three things and nothing else:
+#
+#   catalog.cue     config: which upstream, which pinned ref, which artifact
+#   fetched/        raw upstream files (CRD YAML, JSON schema), committed
+#   generated/      converted artifacts (JSON schema, CUE types), committed
+#
+# The CUE types it produces are copied into the module package
+# `module/schema/external/` by `schema::sync`. That is the only place this tool
+# writes outside its own directory, and it is deliberate: the CUE compiler can
+# only import a type from inside the module.
+#
+# Entry point from the repository root: `just schema::<verb>`.
+#
+# AD-021 rules enforced here: a ref is required, `main`/`master`/HEAD are
+# rejected, a fetch failure is fatal, and the ref is part of the filename.
+
+set dotenv-load := false
+
+ROOT      := source_dir()
+CATALOG   := ROOT / "catalog.cue"
+FETCHED   := ROOT / "fetched"
+GENERATED := ROOT / "generated"
+OUTPUT    := ROOT / ".." / "module" / "schema" / "external"
+CUE       := env('CUE_BIN', 'cue')
+
+# Print the catalog: name, type, pinned ref, artifact
+[group('schema')]
+list:
+    #!/usr/bin/env fish
+    set -l cat ({{CUE}} export {{CATALOG}} -e catalog --out json; or exit 1)
+    printf '%-14s %-12s %s\n' NAME TYPE 'REPO@REF'
+    for e in (echo $cat | jq -r '.[] | "\(.name)\t\(.type)\t\(.repo)@\(.ref)"')
+        set -l p (string split \t -- $e)
+        printf '%-14s %-12s %s\n' $p[1] $p[2] $p[3]
+    end
+
+# Validate the catalog: unique names, pinned refs, known types, artifact names
+[group('schema')]
+validate:
+    #!/usr/bin/env fish
+    echo "▶ cue vet {{CATALOG}}"
+    {{CUE}} vet {{CATALOG}}; or exit 1
+    set -l cat ({{CUE}} export {{CATALOG}} -e catalog --out json; or exit 1)
+
+    echo $cat | jq -e '[.[].name] as $n | ($n | length) == ($n | unique | length)' >/dev/null; or begin
+        echo "✗ duplicate entry name in the catalog" >&2
+        exit 1
+    end
+    echo $cat | jq -e 'all(.[]; (.ref | length) > 0 and (.ref | test("^(main|master|HEAD)$") | not))' >/dev/null; or begin
+        echo "✗ every entry needs a pinned ref; main/master/HEAD are rejected (AD-021)" >&2
+        exit 1
+    end
+    echo $cat | jq -e 'all(.[]; (.artifact | length) > 0)' >/dev/null; or begin
+        echo "✗ every entry needs an artifact name" >&2
+        exit 1
+    end
+    echo $cat | jq -e 'all(.[]; .type == "crd" or .type == "json-schema" or .type == "openapi")' >/dev/null; or begin
+        echo "✗ unknown entry type" >&2
+        exit 1
+    end
+    echo "✓ catalog valid ("(echo $cat | jq 'length')" entries)"
+
+# Fetch pinned upstream artifacts. Optional names select a subset.
+# Usage: just schema::fetch [name...]
+[group('schema')]
+fetch *names="":
+    #!/usr/bin/env fish
+    set -l cat ({{CUE}} export {{CATALOG}} -e catalog --out json; or exit 1)
+    mkdir -p {{FETCHED}} {{GENERATED}}
+
+    set selected 0
+    for entry in (echo $cat | jq -c '.[]')
+        set -l name (echo $entry | jq -r .name)
+        if test (count $argv) -gt 0; and not contains -- $name $argv
+            continue
+        end
+        set selected (math $selected + 1)
+
+        set -l type (echo $entry | jq -r .type)
+        set -l repo (echo $entry | jq -r .repo)
+        set -l ref (echo $entry | jq -r .ref)
+        set -l path (echo $entry | jq -r .path)
+        set -l artifact (echo $entry | jq -r .artifact)
+        set -l refflat (string replace -a -- '/' '_' $ref)
+        set -l suffix yaml
+        if test "$type" != crd
+            set suffix json
+        end
+        set -l raw "{{FETCHED}}/$artifact.$refflat.$suffix"
+        set -l url "https://raw.githubusercontent.com/$repo/$ref/$path"
+
+        echo "▶ $name: curl -sSfL $url -o $raw"
+        # A failed fetch is fatal (AD-021). No continue.
+        if not curl -sSfL --max-time 60 "$url" -o "$raw"
+            echo "✗ $name: fetch failed ($repo@$ref/$path)" >&2
+            exit 1
+        end
+        if not test -s "$raw"
+            echo "✗ $name: empty body from $url" >&2
+            exit 1
+        end
+
+        if test "$type" = crd
+            set -l kind (yq '.spec.names.kind' "$raw")
+            set -l group (yq '.spec.group' "$raw")
+            # `version` is a special variable in fish; use another name.
+            set -l crd_version (yq '.spec.versions[0].name' "$raw")
+            set -l stem "{{GENERATED}}/$artifact.$refflat"
+            echo "▶ $name: yq $raw -> $stem.schema.json"
+            yq -n ".apiVersion = \"$group/$crd_version\" | .kind = \"$kind\" | .metadata = {} | .spec = {}" >"$stem.defaults.yml"
+            if not yq '.spec.versions[0].schema.openAPIV3Schema' "$raw" -o json | \
+                jq --arg group "$group" --arg version "$crd_version" --arg kind "$kind" '{
+                    "$schema": "http://json-schema.org/draft-07/schema#",
+                    "$id": "https://\($group)/\($version)/\($kind)",
+                    "title": $kind,
+                    "type": "object",
+                    "default": {"apiVersion": "\($group)/\($version)", "kind": $kind},
+                    "properties": {
+                        "apiVersion": {"type": "string", "const": "\($group)/\($version)", "default": "\($group)/\($version)"},
+                        "kind": {"type": "string", "const": $kind, "default": $kind},
+                        "metadata": .properties.metadata,
+                        "spec": .properties.spec
+                    }
+                }' >"$stem.schema.json"
+                echo "✗ $name: conversion failed" >&2
+                exit 1
+            end
+        end
+    end
+
+    if test $selected -eq 0
+        echo "✗ no catalog entry matched: $argv" >&2
+        exit 1
+    end
+    echo "✓ fetch complete ($selected entries)"
+    echo "  next: just schema::convert  (then: just schema::sync)"
+
+# Convert fetched schemas into CUE.
+#
+# CRD         -> one definition #<Kind>Spec from .spec (required stripped).
+# JSON Schema -> the document's own named definitions (required kept).
+# OpenAPI     -> fetched only; no CUE conversion.
+#
+# The conversion lives here, not in a separate script: one caller, one file.
+#
+# Optional names select a subset.
+# Usage: just schema::convert [name...]
+[group('schema')]
+convert *names="":
+    #!/usr/bin/env fish
+    set -g tmp (mktemp -d)
+    trap 'rm -rf $tmp' EXIT
+
+    # _wrap DEF FILE streams the imported struct inside a named definition.
+    # `cue import` writes the struct as the file body; the preamble (comments,
+    # package, imports) must stay at file scope.
+    function _wrap --argument-names def file
+        awk -v def="$def" '
+            BEGIN { pre = 1 }
+            pre == 1 && (/^\/\// || /^package / || /^import / || /^$/) { print; next }
+            pre == 1 { pre = 0; print ""; print def ": {" }
+            { print "\t" $0 }
+            END { print "}" }
+        ' $file
+    end
+
+    # _convert_one MODE SCHEMA RAW PACKAGE ARTIFACT REF REPO OUT
+    # RAW is empty for a non-CRD. Returns 0 on success or on a skip, 1 on error.
+    function _convert_one --argument-names mode schema raw pkg artifact ref repo out
+        set -l refflat (string replace -a -- '/' '_' $ref)
+        set -l imported "$tmp/imported.cue"
+        set -l outfile "$tmp/out.cue"
+
+        if test "$mode" = crd
+            set -l kind (yq '.spec.names.kind' $raw)
+            set -l group (yq '.spec.group' $raw)
+            # `version` is a special variable in fish; use another name.
+            set -l crd_version (yq '.spec.versions[0].name' $raw)
+            if test -z "$kind"; or test -z "$group"; or test -z "$crd_version"
+                echo "✗ $raw is not a CRD (kind/group/version missing)" >&2
+                return 1
+            end
+            set -l def "#$kind"Spec
+
+            # Take the spec fragment and mark it as a JSON Schema document,
+            # otherwise `cue import` treats it as plain data.
+            jq --arg id "https://$group/$crd_version/$kind" --arg title "$kind" '
+                walk(if type == "object" then del(.required) else . end)
+                | .properties.spec
+                | . + {
+                    "$schema": "http://json-schema.org/draft-07/schema#",
+                    "$id": $id,
+                    "title": $title
+                }' "$schema" >"$tmp/spec.json"
+            or return 1
+
+            {{CUE}} import jsonschema -f -p "$pkg" -o "$imported" "$tmp/spec.json"
+            or return 1
+
+            begin
+                printf '// Code generated by `just schema::convert` from\n'
+                printf '// fetched/%s.%s.yaml (%s@%s). DO NOT EDIT.\n' $artifact $refflat $repo $ref
+                printf '//\n'
+                printf '// The `required` markers are removed on purpose: MXC composes\n'
+                printf '// fragments and renders the complete object (AD-030).\n\n'
+                _wrap "$def" "$imported"
+            end >"$outfile"
+        else
+            # Keep `required`: this is a complete authored document.
+            jq '.' "$schema" >"$tmp/doc.json"
+            or return 1
+
+            {{CUE}} import jsonschema -f -p "$pkg" -o "$imported" "$tmp/doc.json"
+            or return 1
+
+            # A document with no named definitions (a Helm values schema) has
+            # nothing to import as a type. Say so and write no file.
+            if not grep -q '^#[A-Za-z]' "$imported"
+                echo "  · $artifact: no named definitions, fetched only"
+                return 0
+            end
+
+            # Suffix every definition with Spec (AD-035). The jsonschema
+            # exporter keeps one global name table across packages, so
+            # upstream names collide with hand-written ones: #Kustomization
+            # with external.#Kustomization, #Field with the secrets schemas. `Spec`
+            # is NOT a safe suffix: hand-written names already occupy
+            # #HelmChartSpec (kluctl.cue) and #ImageSpec (workload.cue).
+            # `Upstream` is unused by hand-written definitions. Two passes
+            # with a #Ren# placeholder so no rename feeds a later one.
+            # A trailing \b is the guard: a leading one never matches, because
+            # `#` is not a word character. The `#` anchor plus trailing \b
+            # keeps a short def name from matching inside a longer one.
+            set -l defs (grep -oE '^#[A-Za-z0-9_]+' "$imported" | sort -u)
+            for def in $defs
+                sed -i "s/$def\b/#Ren#$def/g" "$imported"
+            end
+            for def in $defs
+                sed -i "s/#Ren#$def/$def""Upstream/g" "$imported"
+            end
+
+            begin
+                printf '// Code generated by `just schema::convert` from\n'
+                printf '// fetched/%s.%s.json (%s@%s). DO NOT EDIT.\n' $artifact $refflat $repo $ref
+                printf '//\n'
+                printf '// Copied upstream definitions, not hand-written; every definition\n'
+                printf '// carries a Spec suffix so generated names never collide with\n'
+                printf '// hand-written ones in the exporter name table.\n\n'
+                cat "$imported"
+            end >"$outfile"
+        end
+
+        # Format. A format failure means the definition is invalid; fail loud.
+        {{CUE}} fmt "$outfile"; or return 1
+
+        mv "$outfile" "$out"
+        echo "  ✓ $out"
+    end
+
+    set -l cat ({{CUE}} export {{CATALOG}} -e catalog --out json; or exit 1)
+    set converted 0
+    for entry in (echo $cat | jq -c '.[]')
+        set -l name (echo $entry | jq -r .name)
+        if test (count $argv) -gt 0; and not contains -- $name $argv
+            continue
+        end
+        set -l type (echo $entry | jq -r .type)
+        if test "$type" = openapi
+            echo "  · $name: openapi, fetched only (no CUE conversion)"
+            continue
+        end
+
+        set -l repo (echo $entry | jq -r .repo)
+        set -l ref (echo $entry | jq -r .ref)
+        set -l artifact (echo $entry | jq -r .artifact)
+        set -l refflat (string replace -a -- '/' '_' $ref)
+        set -l out "{{GENERATED}}/$artifact.$refflat.cue"
+        # CUE placement is catalog data, not a guess from the artifact name.
+        set -l pkg (echo $entry | jq -r '.cue.package // empty')
+        if test -z "$pkg"
+            echo "  · $name: fetched only (no cue block in the catalog)"
+            continue
+        end
+        set -l raw ""
+        set -l schema ""
+
+        if test "$type" = crd
+            set raw "{{FETCHED}}/$artifact.$refflat.yaml"
+            set schema "{{GENERATED}}/$artifact.$refflat.schema.json"
+            if not test -s "$schema"
+                echo "✗ $name: $schema is missing; run just schema::fetch $name first" >&2
+                exit 1
+            end
+        else
+            set schema "{{FETCHED}}/$artifact.$refflat.json"
+            if not test -s "$schema"
+                echo "✗ $name: $schema is missing; run just schema::fetch $name first" >&2
+                exit 1
+            end
+        end
+
+        echo "▶ $name: $type -> CUE"
+        if not _convert_one $type $schema $raw $pkg $artifact $ref $repo $out
+            echo "✗ $name: CUE conversion failed" >&2
+            exit 1
+        end
+        if test -s "$out"
+            set converted (math $converted + 1)
+        end
+    end
+
+    if test $converted -eq 0
+        echo "✗ no catalog entry produced a CUE definition: $argv" >&2
+        exit 1
+    end
+    echo "✓ convert complete ($converted definitions)"
+
+# Copy the generated CUE into the module package.
+#
+# CRD output goes to module/schema/external/ (package external).
+# JSON Schema output goes to module/schema/external/<artifact>/ so its own
+# definitions do not collide with the hand-written ones.
+#
+# Usage:
+#   just schema::sync            # copy
+#   just schema::sync --check    # fail when the module is out of date (CI)
+[group('schema')]
+sync *args="":
+    #!/usr/bin/env fish
+    # just consumes the flag, so read the recipe's own argument list.
+    set -l _args (string split ' ' -- '{{args}}')
+    set -l cat ({{CUE}} export {{CATALOG}} -e catalog --out json; or exit 1)
+    set -l stale 0
+    set -l seen 0
+
+    for entry in (echo $cat | jq -c '.[]')
+        set -l type (echo $entry | jq -r .type)
+        if test "$type" = openapi
+            continue
+        end
+        set -l artifact (echo $entry | jq -r .artifact)
+        set -l ref (echo $entry | jq -r .ref)
+        set -l refflat (string replace -a -- '/' '_' $ref)
+        set -l f "{{GENERATED}}/$artifact.$refflat.cue"
+        test -s "$f"; or continue
+
+        set -l sub (echo $entry | jq -r '.cue.path // empty')
+        if test -z "$sub"
+            echo "✗ $artifact: CUE exists but the catalog has no cue.path" >&2
+            exit 1
+        end
+        set seen (math $seen + 1)
+        set -l dir {{OUTPUT}}/$sub
+        mkdir -p "$dir"
+
+        set -l dst "$dir/"(path basename $f)
+        if not diff -q "$f" "$dst" >/dev/null 2>&1
+            echo "drift: $f -> $dst"
+            set stale 1
+        end
+        if not contains -- --check $_args
+            cp "$f" "$dir/"
+        end
+    end
+
+    if test $seen -eq 0
+        echo "✗ no generated CUE; run: just schema::convert" >&2
+        exit 1
+    end
+    if contains -- --check $_args
+        if test $stale -eq 1
+            echo "✗ module/schema is out of date; run: just schema::sync" >&2
+            exit 1
+        end
+        echo "✓ module/schema is up to date"
+        return 0
+    end
+    echo "✓ generated CUE synced into module/schema"
+
+# Report which pinned artifacts exist locally
+[group('schema')]
+status:
+    #!/usr/bin/env fish
+    set -l cat ({{CUE}} export {{CATALOG}} -e catalog --out json; or exit 1)
+    for entry in (echo $cat | jq -c '.[]')
+        set -l name (echo $entry | jq -r .name)
+        set -l ref (echo $entry | jq -r .ref)
+        set -l artifact (echo $entry | jq -r .artifact)
+        set -l refflat (string replace -a -- '/' '_' $ref)
+        set -l found (count (find {{FETCHED}} -maxdepth 1 -name "$artifact.$refflat.*" 2>/dev/null))
+        set -l typed (count (find {{GENERATED}} -maxdepth 1 -name "$artifact.$refflat.cue" 2>/dev/null))
+        if test $found -gt 0; and test $typed -gt 0
+            echo "  ✓ $name @ $ref"
+        else if test $found -gt 0
+            echo "  · $name @ $ref (fetched, no CUE definition)"
+        else
+            echo "  · $name @ $ref (not fetched)"
+        end
+    end
+
+# Remove fetched and generated artifacts
+# Usage: just schema::clean --force
+[group('schema')]
+clean:
+    #!/usr/bin/env fish
+    if not contains -- --force $argv
+        echo "This removes {{FETCHED}} and {{GENERATED}}." >&2
+        echo "Re-run with: just schema::clean --force" >&2
+        exit 1
+    end
+    rm -rf {{FETCHED}} {{GENERATED}}
+    echo "✓ removed fetched/ and generated/"

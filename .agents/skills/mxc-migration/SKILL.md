@@ -11,9 +11,9 @@
 When upgrading older cluster configurations, library stacks, or adapter projections to recent MXC releases, AI agents must follow this systematic migration guide.
 
 Rather than running blind script search-and-replaces, understand the **underlying architectural separation** between:
-1. **Pristine Core Primitives** (`#App`, `#Cluster`, `#Platform`, `#Adapter` in `schema/`)
-2. **MXC Reference Profile** (`#AppMxc`, `#ClusterMxc`, `#PlatformMxc`, `#PlatformMxcLab` in `schema/mxc/` and `schema/`)
-3. **Execution Platform Domains** (`platforms.#PlatformK8s`, `platforms.#PlatformCompose`, `platforms.#PlatformAWS`, `platforms.#PlatformK0rdent` in `schema/platforms/`)
+1. **Pristine Core Primitives** (`#App`, `#Cluster`, `#Defaults`, `#Adapter` in `schema/`)
+2. **MXC Reference Profile** (`#AppMxc`, `#ClusterMxc`, `#DefaultsMxc`, `#DefaultsMxcLab` in `schema/mxc/` and `schema/`)
+3. **Execution Platform Domains** (`runtimes.#K8s`, `runtimes.#Compose`, `runtimes.#Aws`, `runtimes.#K0rdent` in `schema/runtimes/`)
 4. **Hierarchical Topology** (`schema.#Topology`, `schema.#Location` in `schema/topology.cue`)
 
 ---
@@ -24,7 +24,7 @@ Rather than running blind script search-and-replaces, understand the **underlyin
 | :--- | :--- | :--- | :--- |
 | `schema.#AppCore` | `schema.#AppMxc` | `github.com/epcim/mxc/schema` | `#AppMxc` unifies pristine `#App` with container intent facets (`mxc.#AppSpec`). |
 | `schema.#ClusterConfig` | `schema.#ClusterMxc` | `github.com/epcim/mxc/schema` | Unified cluster contract combining `#Cluster`, `mxc.#WithNetwork`, and `#WithApps`. |
-| `schema.#Cluster & schema.#WithPlatform` | `schema.#ClusterMxc` | `github.com/epcim/mxc/schema` | Platform profile (`#PlatformMxc` / `#PlatformMxcLab`) is set directly under `cluster.platform`. |
+| `schema.#Cluster & schema.#WithPlatform` | `schema.#ClusterMxc` | `github.com/epcim/mxc/schema` | Platform profile (`#DefaultsMxc` / `#DefaultsMxcLab`) is set directly under `cluster.defaults`. |
 | `appSpec: schema.#AppCore` (in adapters) | `appSpec: schema.#AppMxc` | `github.com/epcim/mxc/schema` | Adapters evaluating storage, image, ports, or secrets require `#AppMxc` (or `mxc.#AppSpec`). |
 | Manual Jinja overlay files | `kustomize.overlays: [...]` | Native CUE list of Kubernetes API objects | CUE-defined typed overlays serialized into `overlays/mxc-overlays.yaml`. |
 | Flat multi-cluster scripts | `schema.#Topology` & `schema.#Location` | `github.com/epcim/mxc/schema` | Native hierarchical multi-cloud, multi-region, and edge topology modeling with platform inheritance. |
@@ -85,7 +85,7 @@ C=cluster: schema.#Cluster &
     schema.#WithPlatform & {
         clusterName: "prod01"
         environment: "production"
-        platform: schema.#PlatformMxcLab & { ... }
+        platform: schema.#DefaultsMxcLab & { ... }
         network: {
             domain: "example.com"
         }
@@ -101,7 +101,7 @@ import "github.com/epcim/mxc/schema:schema"
 C=cluster: schema.#ClusterMxc & {
     clusterName: "prod01"
     environment: "production"
-    platform: schema.#PlatformMxcLab & { ... }
+    platform: schema.#DefaultsMxcLab & { ... }
     network: {
         domain: "example.com"
     }
@@ -144,7 +144,7 @@ When transitioning from isolated standalone clusters to a fleet-managed infrastr
 2. **Define Locations Hierarchy**:
    Use nested `location?: [string]: #Location` blocks (e.g. `cloud.aws`, `cloud.gcp`, `edge.prague`).
 3. **Attach Shared Platform Defaults**:
-   Set `platform: schema.#PlatformMxc` at parent locations to automatically cascade defaults to all nested clusters.
+   Set `platform: schema.#DefaultsMxc` at parent locations to automatically cascade defaults to all nested clusters.
 4. **Bind Compute Clusters**:
    Place individual clusters under `cluster: [string]: schema.#ClusterMxc`.
 
@@ -163,7 +163,7 @@ topology: schema.#Topology & {
         cloud: {
             location: {
                 aws_us_east: {
-                    platform: schema.#PlatformMxc & {
+                    platform: schema.#DefaultsMxc & {
                         aws: region: "us-east-2"
                         env: TZ: "America/New_York"
                     }
@@ -202,7 +202,7 @@ Plain `cue vet ./...` ignores incomplete optional fields. Always use the `-c` fl
 cue vet -c ./...
 ```
 If an error `field not allowed: platform.k8s.kustomize` appears:
-* Ensure `cluster.platform` is unified with `schema.#PlatformMxc` / `schema.#PlatformMxcLab` and that `module/schema/platforms/k8s.cue` exports the typed field.
+* Ensure `cluster.defaults` is unified with `schema.#DefaultsMxc` / `schema.#DefaultsMxcLab` and that `module/schema/runtimes/k8s.cue` exports the typed field.
 * Ensure apps are declared as `schema.#AppMxc`.
 
 ### 2. Import Self-Reference Collision

@@ -1,0 +1,11 @@
+cross use schema ssh://git@forgejo.aalive.familyds.net:2222/apealive/schema-catalog.git
+cross set schema:main schema
+cross set schema:main:main schema
+
+# Remote mxc on the aalive forgejo — INACTIVE, DO NOT FETCH.
+# GitHub (epcim/mxc) stays the origin; this only documents the aalive
+# mirror. Kept commented so `cross` never fetches from aalive; uncomment
+# deliberately (and only the fetch wiring you want) to activate.
+# cross use mxc ssh://git@forgejo.aalive.familyds.net:2222/apealive/mxc.git
+# cross set mxc:main main
+# cross set mxc:main:main main

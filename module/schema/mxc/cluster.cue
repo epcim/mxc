@@ -1,13 +1,10 @@
 // vim: set ts=2 sw=2 et :
 package mxc
 
-// #WithKube attaches Kubernetes platform properties.
-#WithKube: {
-	kube: #KubeSpec
-	...
-}
-
 // #KubeSpec defines Kubernetes platform and cluster runtime configurations.
+// It is the typed shape behind the vars-k8s editor schema export. #Cluster
+// does not carry a `kube` field: runtime facts live in `defaults.k8s`
+// (runtimes.#K8s).
 #KubeSpec: {
 	// Kubernetes distribution type
 	type: "microk8s" | "k3s" | "talos" | "eks" | "gke" | "aks" | "kind" | "kwok" | string
@@ -19,7 +16,9 @@ package mxc
 		...
 	}
 	ingress?: {
-		class: string
+		// Default ingress class. A cluster that runs another controller states
+		// it explicitly; an app-level `expose.*.ingressClass` still wins.
+		class: *"traefik" | string
 		annotations?: [string]: string
 		...
 	}
@@ -31,22 +30,20 @@ package mxc
 	...
 }
 
-// #WithNetwork attaches NetBox-compatible network and IPAM topology.
-#WithNetwork: {
-	network: {
-		site?:     string
-		location?: string
-		vlans?: [string]: #vlan
-		dns?: {
-			servers?: [...string]
-			search?: [...string]
-			...
-		}
-		lb_pools?: [string]: #lb_pool
-		vips: [string]:      #vip
-		domain: string
+// #Network is the NetBox-compatible network and IPAM topology value shape
+// (AD-042). #Cluster carries it as the optional `network` field.
+#Network: {
+	site?:     string
+	location?: string
+	vlans?: [string]: #vlan
+	dns?: {
+		servers?: [...string]
+		search?: [...string]
 		...
 	}
+	lb_pools?: [string]: #lb_pool
+	vips: [string]:      #vip
+	domain: string
 	...
 }
 
@@ -73,3 +70,44 @@ package mxc
 	gateway?: string
 	...
 }
+
+// ---------------------------------------------------------------------
+// Cluster model, moved here from module/schema/cluster.cue. This package
+// is the foundation: it does not import the base `schema` package.
+// ---------------------------------------------------------------------
+
+// #Cluster is the unified cluster contract (AD-042). Network and apps are
+// FACETS of the same type, not separate types joined with `&`: the facets stay
+// optional, so app-less fixtures, demos, and library packages keep compiling.
+#Cluster: {
+	clusterName: *"" | string
+	environment: *"development" | "production" | "staging" | string
+	domain?:     string
+
+	// Node-level defaults (AD-030), symmetrical with #AppIdentity.defaults and #Location.defaults
+	defaults?: #Defaults
+
+	env?: [string]: string
+	values?: {
+		[string]: _
+	}
+	context?: {
+		[string]: _
+	}
+	if context != _|_ {
+		values: context
+	}
+
+	// IPAM and DNS topology, when the target has one.
+	network?: #Network
+
+	// Application workload inventory, grouped by category.
+	apps?: {[Category=string]: {[AppKey=string]: #App}}
+	...
+}
+
+// Deprecated stub: the defaults block is embedded directly in #Cluster (AD-030).
+//#WithPlatform: {
+//	defaults?: #Defaults
+//	...
+//}

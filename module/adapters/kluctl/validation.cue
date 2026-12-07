@@ -3,13 +3,13 @@ package kluctl
 
 import (
 	"list"
-	"github.com/epcim/mxc/schema"
+	"github.com/epcim/mxc/schema/mxc"
 )
 
 // #Validation holds optional package-level validations for the Kluctl adapter.
 // These are unified with the #Projection block to enforce SRE boundaries.
 #Projection: {
-	cluster: schema.#ClusterMxc
+	cluster: mxc.#Cluster
 
 	// 1. Enforce clusterName is defined and non-empty
 	cluster: clusterName: !=""

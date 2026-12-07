@@ -5,7 +5,7 @@ kind: PersistentVolumeClaim
 metadata:
   name: {{ item.name }}
   labels:
-    app: {{ helmChart.releaseName }}
+    app: {{ helmChart.releaseName | default(appName) }}
 spec:
   accessModes:
   - {{ item.accessMode | default("ReadWriteOnce") }}

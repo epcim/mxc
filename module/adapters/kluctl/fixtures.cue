@@ -4,11 +4,6 @@
 // Using a separate fixtures file is completely optional; all definitions unify into #AppAdapter.
 package kluctl
 
-import (
-	"github.com/epcim/mxc/adapters/helm/app-template:app_template"
-	"github.com/epcim/mxc/fn"
-)
-
 // #AppAdapter extensions for storage, Helm chart defaults, and polymorphic values context mappings.
 #AppAdapter: S={
 	spec:          _
@@ -17,17 +12,32 @@ import (
 	ingressClass?: string
 	annotations?: [string]: string
 
-	let _isAppTemplate = len([for s in [if (S.spec.valuesSchema & string) != _|_ {[S.spec.valuesSchema]}, if (S.spec.valuesSchema & [...string]) != _|_ {S.spec.valuesSchema}, []][0] if s == "#app-template" {s}]) > 0
+	// Engine-owned chart coordinates: the kluctl plane reads ONLY
+	// `kluctl.helmChart`. Never use the engine-neutral #EffectiveHelmChart
+	// helper — it also reads other engines' chart keys, which couples the planes.
+	let _kluctlBlock = [if S.spec.kluctl != _|_ {S.spec.kluctl}, {}][0]
 
-	// Polymorphic unification: if app-template is selected, unify with its own schema extension.
-	if _isAppTemplate {
-		app_template.#KluctlExtension
-	}
+	let _chart = [if _kluctlBlock.helmChart != _|_ {_kluctlBlock.helmChart}, {}][0]
 
-	// Generic fallback parameters for other non-app-template applications.
-	if !_isAppTemplate {
+	// App-template apps take the GENERIC helm path, not #KluctlExtension.
+	// The extension unifies `cluster: schema.#Cluster` (the full cluster
+	// schema) once per app, which is the AD-034 O(N²) memory blow: even the
+	// 3-app standalone demo OOMs (rc=137) during the kluctl export. The
+	// generic fallback below emits helmChart + context (the app's values) +
+	// the pvc overlay for storage, which is exactly what the kluctl jinja
+	// adapter (helm-chart.yml / helm-values.yml / overlays/pvc.yaml)
+	// consumes — including for app-template charts.
+	//
+	// if _isAppTemplate {
+	// 	app_template.#KluctlExtension
+	// }
+
+	// Generic fallback parameters for every application.
+	{
 		output: {
-			fn.#Pick & { #src: S.spec, #key: "helmChart" }
+			if _chart.chartName != _|_ {
+				helmChart: _chart
+			}
 			if S.spec.storage != _|_ {
 				volumes: {
 					for k, v in S.spec.storage {

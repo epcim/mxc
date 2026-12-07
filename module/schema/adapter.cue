@@ -1,32 +1,59 @@
 // vim: set ts=2 sw=2 et :
 package schema
 
+import (
+	"github.com/epcim/mxc/schema/mxc"
+)
+
+// #ClusterFacet is the part of a cluster an app adapter may read (AD-042).
+//
+// A per-app adapter never needs the app inventory: it projects ONE app. Passing
+// `#Cluster` made every app re-unify the whole cluster value, so a single-app
+// export cost grew with the total app count. The facet holds cluster-level
+// context only; the inventory stays with `#BaseProjection.cluster`.
+#ClusterFacet: {
+	clusterName: string
+	environment: string
+	domain?:     string
+	network?: {
+		domain: string
+		...
+	}
+	defaults?: mxc.#Defaults
+	env?: [string]: string
+	...
+}
+
 // BaseProjection defines the global, cluster-wide projection properties.
 #BaseProjection: {
-	cluster: #Cluster
+	cluster: mxc.#Cluster
 
 	// TODO: Deprecate individual flat mapping of cluster-level globals below,
 	// and instead have downstream templates/renderers directly consume the `cluster` object itself.
 	clusterName: cluster.clusterName
 	environment: cluster.environment
 	domain?:     string
-	if (cluster & {network: domain: string}).network.domain != _|_ {
-		domain: cluster.network.domain
+	// One vertex feeds both the guard and the value. Reading
+	// `cluster.network.domain` twice made the conditional re-evaluate when the
+	// domain came from an imported package (location -> cluster data).
+	let _domain = (cluster & {network: {domain: string}}).network.domain
+	if _domain != _|_ {
+		domain: _domain
 	}
 
-	// Merge full platform directly at platform level
-	platform?: #Platform
-	if cluster.platform != _|_ {
-		platform: cluster.platform
+	// Merge node defaults directly at the defaults level
+	defaults?: mxc.#Defaults
+	if cluster.defaults != _|_ {
+		defaults: cluster.defaults
 	}
 
 	// Flat properties for downstream rendering engines
-	if platform != _|_ {
-		if platform.k8s.ingress.class != _|_ {
-			ingressClass: platform.k8s.ingress.class
+	if defaults != _|_ {
+		if defaults.k8s.ingress.class != _|_ {
+			ingressClass: defaults.k8s.ingress.class
 		}
-		if platform.env != _|_ {
-			env: platform.env
+		if defaults.env != _|_ {
+			env: defaults.env
 		}
 	}
 	if cluster.env != _|_ {
@@ -40,8 +67,8 @@ package schema
 
 // BaseAppAdapter defines the standard 1:1 adapter interface for a single workload.
 #BaseAppAdapter: {
-	spec:    #AppMxc
-	cluster: #Cluster
+	spec:    mxc.#App
+	cluster: #ClusterFacet
 	// Simple projections inherit appName. Deployment-aware adapters set name
 	// from the DeployAlpha key; instanceName remains an override point.
 	name:         *spec.appName | string
@@ -53,31 +80,34 @@ package schema
 	clusterName: cluster.clusterName
 	environment: cluster.environment
 	domain?:     string
-	if (cluster & {network: domain: string}).network.domain != _|_ {
-		domain: cluster.network.domain
+	// One vertex feeds both the guard and the value. Reading
+	// `cluster.network.domain` twice made the conditional re-evaluate when the
+	// domain came from an imported package (location -> cluster data).
+	let _domain = (cluster & {network: {domain: string}}).network.domain
+	if _domain != _|_ {
+		domain: _domain
 	}
 
-	// Merge full platform directly at platform level
-	platform?: #Platform
-	if cluster.platform != _|_ {
-		platform: cluster.platform
+	// Merge node defaults directly at the defaults level
+	defaults?: mxc.#Defaults
+	if cluster.defaults != _|_ {
+		defaults: cluster.defaults
 	}
-	if spec.platform != _|_ {
-		platform: spec.platform
+	if spec.defaults != _|_ {
+		defaults: spec.defaults
 	}
 
-	if platform != _|_ {
-		if platform.k8s.ingress.class != _|_ {
-			ingressClass: platform.k8s.ingress.class
+	if defaults != _|_ {
+		if defaults.k8s.ingress.class != _|_ {
+			ingressClass: defaults.k8s.ingress.class
 		}
-		if platform.k8s.ingress.annotations != _|_ {
-			annotations: platform.k8s.ingress.annotations
+		if defaults.k8s.ingress.annotations != _|_ {
+			annotations: defaults.k8s.ingress.annotations
 		}
 	}
 
 	output: {
 		appName: spec.appName
-		adapter: spec.adapter
 		// NOTE: Each adapter define what metadata is relevant for its own
 		// Direct metadata delivery
 		// if spec.tags != _|_ { tags: spec.tags }
