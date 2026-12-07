@@ -295,7 +295,14 @@ MXC is an open **design intent and unified integration framework** to wrap aroun
 
 1. **Zero Steep Learning Curve**: Pure declarative CUE data (JSON/YAML superset). No imperative macros or hidden DSLs.
 2. **Direct Upstream Fidelity**: Embeds native specifications directly (Kustomize, Docker Compose `cue.dev/x/`, Helm, CRDs; see [Hybrid Schema Model](#-the-hybrid-schema-model)).
-3. **Multi-Platform Agnosticism**: Pluggable target platforms (`#PlatformK8s`, `#PlatformCompose`, `#PlatformAWS`/Terraform, Bare-Metal/Proxmox/NetBox; see [Target Deployment Engines](#-target-deployment-engines)).
+3. **Multi-Platform Agnosticism**: the target runtime is a schema value, not an
+   assumption. Pluggable runtime domains live in
+   [`schema/mxc/runtimes/`](module/schema/mxc/runtimes/): `runtimes.#K8s` (distributions,
+   storage-class mapping, ingress, scoped Helm/Kustomize engines), `runtimes.#Compose`,
+   `runtimes.#Aws`, `runtimes.#K0rdent`. Bare metal, Proxmox and NetBox are *inputs* to
+   the tree (addressing, placement, IPAM), not a runtime — they are where the machines
+   come from, and the workload schema does not care which (see
+   [Target Deployment Engines](#-target-deployment-engines)).
 4. **Trusted Data Foundation for AI & Automation**: Just as modern data processing relies on clean, structured data foundations to prevent "garbage-in, garbage-out" (GIGO), MXC provides a type-safe CUE kernel where strict compile-time validation (`cue vet`) ensures AI agents and CI/CD pipelines operate on verified, hallucination-free configuration data (see [AI Agents Guide](#-ai-agents--llm-processing-guide)).
 5. **Context Trimming & Precision Delivery**: Strips configuration noise to deliver only the minimal parameters needed for specific target engines, Terragrunt `.hcl` modules, software catalogs, or MCP/AI agent context windows.
 6. **Pristine Primitives & Profiles**: Neutral primitives ([`#App`, `#Cluster`, `#Defaults`, `#Topology`](#-core-schema-mapping--hierarchy-90-of-configurations)) paired with an optional reference profile (`schema/mxc/`).
