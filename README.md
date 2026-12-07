@@ -40,6 +40,38 @@ _(By following further, please acknowledge you have been warned that most of the
 | **Your own schema** | Your app contracts, your stacks, your provider bindings (`infisical.#Infisical`, `vault.#Vault`, your own `acme.xc.*` packages) plug into the tree. The engine dispatches on **your** schema value — never on field names. |
 | **Upstream's grammar** | Kustomize, Helm, ArgoCD, Docker Compose, CRDs: the vocabulary and the truth come from **upstream**, not from us. No DSL wrappers, no invented dialects (see [100% Upstream Schema Foundation](#-key-architectural-patterns--the-configuration-kernel)). When upstream changes the language, you change with it — at compile time, not at 3 AM in production. |
 
+### Why not OAM, or a Backstage catalog, to describe apps and infrastructure?
+
+Because those models describe an **application**, and the thing that breaks at 3 AM is
+the **technology underneath it**. OAM and a Backstage catalog are intent-and-catalogue
+layers: a component, its traits, its owner, its links. None of them knows what a
+Cilium `CiliumEgressGatewayPolicy`, a Helm value path, or a CRD field must be. MXC is the
+layer that does, and it emits exactly what the engine consumes.
+
+| Question | OAM / Backstage | MXC |
+|---|---|---|
+| What it models | app intent, traits, catalogue metadata | parameters the engine consumes |
+| Where truth lives | a generic platform model | the upstream schema of the actual tool |
+| What you write | a spec in their vocabulary | your CUE, dispatching on your values |
+| Failure mode | the model cannot say what the engine needs | a field upstream does not have |
+
+**MXC is not a rival model, and you are not locked in.** Every MXC output is plain
+YAML/JSON/CUE from `cue export`, so the direction you need is available:
+
+- **export to them**: the compiled cluster and app tree is a normal document. A
+  projection into an OAM-shaped or Backstage-shaped payload is a small adapter, not a
+  rewrite — the same way the Flux, Kustomize and Kluctl adapters work today;
+- **import from them**: a catalogue or IPAM system behind a documented API (NetBox,
+  Backstage) can be read as data and unified into the tree, because the schemas carry
+  field-level meaning.
+
+What this project declines to do is **invent a second generic application model** on top
+of the engines and then translate back down. That second model is where lock-in starts:
+it becomes the only place the truth is written, and the day it cannot express a field,
+the workload is blocked. Keeping the model at the technology layer means the escape route
+is always open — stop using MXC and the output is still the YAML the engine already
+accepts.
+
 ### The short version (three lines, no paperwork)
 
 1. Validate before you ship: `just mxc::test::all`. CUE is the grammar checker; typos fail the build, not the cluster.
