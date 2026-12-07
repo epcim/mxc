@@ -28,11 +28,7 @@ _(By following further, please acknowledge you have been warned that most of the
 
 ---
 
-## 🧭 The Moto
-
-*(Yes, the word is normally "motto". MXC spells it "moto" — Italian for **motion**: configuration in motion, from intent, to kernel, to artifacts. Also one letter shorter, which at this code size matters.)*
-
-**MXC is moto. Sort of.** One sentence, and it is the whole idea:
+## 🧭 Ideas
 
 > ### Bring your own schema — speak upstream's grammar.
 
