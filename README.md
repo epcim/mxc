@@ -3,7 +3,7 @@
 **MXC** is an open-ended project, built while it is being used: a declarative, type-safe **parameters compiler** in CUE lang. Its unit is the **application package** — an application, or a set of microservices forming one, with its instances — bundling every definition needed to deploy, instantiate, and configure it. Only the wrapper is MXC-custom; the resources inside are upstream schemas and formats, or pieces of them. The CI/CD is generated from the package, and MXC tooling helps you orchestrate, publish, and use these packages within your CI/CD systems. It is **not** a configuration management system, and it replaces nothing — not Crossplane, not Helm, not Kustomize.
 You can be 100% sure there is a human behind core concepts design and code reviews.
 
-_(By following further, please acknowledge you have been warned that rest of the README and DOCS are written by agents)._
+_(By following further, please acknowledge you have been warned that most of the rest of the README and the DOCS are written by agents)._
 
 ---
 
