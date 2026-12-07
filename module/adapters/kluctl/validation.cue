@@ -2,7 +2,6 @@
 package kluctl
 
 import (
-	"list"
 	"github.com/epcim/mxc/schema/mxc"
 )
 
@@ -14,17 +13,12 @@ import (
 	// 1. Enforce clusterName is defined and non-empty
 	cluster: clusterName: !=""
 
-	// 2. Validate that all mapped workloads have DNS-compliant Kubernetes resource names
-	for catKey, catApps in cluster.apps {
-		for appKey, appSpec in catApps {
-			let _adapterList = [
-				if (appSpec.adapter & string) != _|_ {[appSpec.adapter]},
-				if (appSpec.adapter & [...string]) != _|_ {appSpec.adapter},
-				["kluctl"],
-			][0]
-			if list.Contains(_adapterList, "kluctl") {
-				cluster: apps: "\(catKey)": "\(appKey)": appName: =~"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
-			}
-		}
-	}
+	// 2. Every projected workload becomes a Kubernetes object, so its name
+	// must be a DNS label. The constraint sits on the projection OUTPUT, not
+	// on `cluster.apps`: writing back into `cluster.apps` while iterating it
+	// makes `cluster` a cyclic fixpoint (see schema/mxc/cluster.cue), and CUE
+	// v0.17 then fails to resolve unrelated disjunctions in the same value —
+	// a `kubernetes` secret binding was reported as "field not allowed" on
+	// its own `kind`, once the category held more than two apps.
+	apps: [AppKey=string]: appName: =~"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
 }
