@@ -1,7 +1,13 @@
 # vim: ft=yaml syntax=yaml sts=2 ts=2 sw=2
-{%- if context.management is defined and context.management.configmap is mapping -%}
-{%- set patched = merge_dict(context, {"management": {"configmap": context.management.configmap | to_json}}) %}
+{#- Helm values come from the model's `values:` block (the projection emits it),
+    with `context:` as the symmetric alias the schema allows. Reading only
+    `context` made every chart install with its own defaults whenever the app
+    used `values:`, which is the field the Flux plane also consumes — one model
+    field, two engines, no silent divergence. -#}
+{%- set _values = (context if context is defined else values) | default({}) -%}
+{%- if _values.management is defined and _values.management.configmap is mapping -%}
+{%- set patched = merge_dict(_values, {"management": {"configmap": _values.management.configmap | to_json}}) %}
 {{ patched | to_yaml }}
 {%- else %}
-{{ context | to_yaml }}
+{{ _values | to_yaml }}
 {%- endif %}

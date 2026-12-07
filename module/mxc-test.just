@@ -181,6 +181,21 @@ kluctl-plane:
       and (.["chartless"] | has("helmChart") | not)' >/dev/null
     echo "✓ Kluctl plane emits a renderable chart block."
 
+    # The chart VALUES must arrive as the `values` var, because that is the field
+    # the model and the Flux plane use and the only one the projection emits.
+    # helm-values.yml reads `values` (with `context` as the symmetric alias);
+    # reading `context` alone installed every chart with its own defaults.
+    cue export ./kluctl_plane.cue -e 'kluctlPlane.adapters.kluctl.output.apps' --out json | jq -e '
+      .["charted"].values.kubeProxyReplacement == true' >/dev/null
+    # No project-level var may shadow the app's map: kluctl merges project vars
+    # over deployment vars, and `context: {}` in adapters/kluctl/vars.yml
+    # replaced every app's values with an empty map.
+    if grep -qE '^(context|kustomize|overlays|secrets):' {{ _module_dir }}/adapters/kluctl/vars.yml; then
+        echo "✗ adapters/kluctl/vars.yml declares a var that shadows the app's own map." >&2
+        exit 1
+    fi
+    echo "✓ Kluctl plane values reach the chart, nothing shadows them."
+
 # The render overlay (zz_<plane>.<pid>.cue) of a crashed run stays behind and
 # pollutes the next package load, so every render sweeps. The sweep must judge
 # an overlay stale by PID liveness: --chunk --jobs N renders in parallel, and an

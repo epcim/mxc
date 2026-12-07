@@ -131,9 +131,10 @@ flavors:
           cpu: 100m
           memory: 64Mi
 
-overlays: {}
-secrets: {}
-context: {}
-kustomize:
-  generatorOptions:
-    disableNameSuffixHash: true
+# NOTE: `context`, `kustomize`, `overlays` and `secrets` are deliberately NOT
+# declared here. kluctl merges the project's vars over the deployment's, so a
+# project-level `context: {}` replaces the app's values and every chart installs
+# with its own defaults — silently, with all steps still reporting success. This
+# is the same shadowing that made `helmChart: {}` produce "can't determine pulled
+# chart dir" (d1e8a46). A missing var is handled in the templates with
+# `default({})`, which keeps one source of truth: the app's own var map.
