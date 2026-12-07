@@ -98,6 +98,27 @@ Currently, [`mxc/module/adapters/kluctl/projection.cue`](module/adapters/kluctl/
     1.  Implement a lightweight CI verification stage using the KRM transformer model to ingest fully rendered YAML manifests and execute policy checking (`cue vet`) downstream.
     2.  This separates the generation concerns (which can use simple pass-throughs) from validation concerns (which can enforce strict constraints on final flat manifests), preventing compilation latency at scale.
 
+### ⬜ Task 2.3b: Document custom projections properly (README example was wrong)
+*   **Concept**: the README's "custom projection" snippet shipped broken twice, and nobody
+    could tell, because a CUE fragment compiles on its own: it read `cluster.clusterName`
+    where the projection value was not bound, and it had no `import` block for `schema` and
+    `adp_kustomize`. The corrected form is short and worth one page of its own, not a
+    paragraph under an architecture heading.
+*   **What the page must contain**:
+    1.  The contract pair and why they differ: `#BaseProjection` reads one `#Cluster` (with
+        its `apps` inventory); `#BaseAppAdapter` reads one `#App` plus `#ClusterFacet`
+        (AD-042 — a per-app adapter must not re-unify the inventory, or export cost grows
+        with the app count).
+    2.  The canonical loop, complete with imports and the `P=` binding:
+        `#MyProjection: P=schema.#BaseProjection & { apps: { for catKey, catApps in
+        P.cluster.apps { … } } }`.
+    3.  What a custom projection may NOT do: rebuild the cluster value, call adapters that
+        own a different plane, or assume a category key exists.
+    4.  One working example in `mxc/examples` (so `just mxc::test::all` compiles it), linked
+        from the page and from the README snippet.
+*   **Status**: open. The README snippet is corrected; the durable documentation is not
+    written, and until Task 2.1b lands nothing verifies the page either.
+
 ### ⬜ Task 2.3: Local Chart Rendering Diff (Kluctl-Style)
 *   **Concept**: render the exported `HelmRelease` charts locally (helm template / `flux build`) so the fully rendered workload manifests (Deployment, Service, Ingress, …) can be `kubectl diff`-ed against the cluster — the same loop Kluctl runs with `helm-rendered.yaml`. Today `mxc::flux-diff` proves the HelmRelease OBJECT matches, not the workload the chart produces (AD-037).
 *   **Action Items**:
