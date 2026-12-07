@@ -331,25 +331,24 @@ MXC is designed for open composition. End-users are not restricted to a single m
 Because CUE values are merged via **unification (`&`)**, multiple imported libraries define different aspects of the environment, and the CUE compiler merges them into a single coherent deployment profile:
 
 ```cue
-// Illustrative: `mxc-library` is public, the "company" one is a stand-in for
-// your private registry, so this block does not compile as written.
+// Illustrative: `mxc-library` is public, the second path stands for your own
+// private registry, so this block does not compile as written.
 package mxc
 
 import (
-    s_infra "github.com/epcim/mxc-library/stacks/infra"
-    s_cloud "github.com/company/mxc-cloud-library/stacks/databases"
+    "github.com/epcim/mxc-library/stacks/infra"
+    "github.com/acme/mxc-platform-library/stacks/databases"
 )
 
 cluster: apps: {
-    // Loaded from community mxc-library
-    infra: {
-        traefik: s_infra.#Traefik
-        grafana: s_infra.#Grafana
+    // Category keys are not the import names: a field label shadows an import
+    // of the same name, so `infra: { ... infra.#Traefik ... }` would not resolve.
+    platform: {
+        traefik: infra.#Traefik
+        grafana: infra.#Grafana
     }
-
-    // Loaded from private corporate library
-    databases: {
-        postgres: s_cloud.#EnterprisePostgres & {
+    data: {
+        postgres: databases.#EnterprisePostgres & {
             flavor: "large"
         }
     }
