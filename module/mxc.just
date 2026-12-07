@@ -338,7 +338,7 @@ export *args="":
     # the generic per-app loop below does not apply. Delegate, then continue
     # with any remaining adapters.
     if contains -- kluctl $ADAPTERS
-        just mxc::kluctl::export -d "$CLUSTER"; or exit 1
+        just mxc::kluctl::_export -d "$CLUSTER"; or exit 1
         set -l _rest
         for _a in $ADAPTERS
             test "$_a" = kluctl; or set -a _rest $_a
