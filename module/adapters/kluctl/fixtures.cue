@@ -36,7 +36,18 @@ package kluctl
 	{
 		output: {
 			if _chart.chartName != _|_ {
-				helmChart: _chart
+				// `skipPrePull` must leave this plane as a real value. In
+				// #HelmChartSpec it is an OPTIONAL field with a default
+				// (`skipPrePull?: bool | *true`), and an optional field's
+				// default never survives `cue export`. kluctl then reads the
+				// absent key as false, demands a chart pre-pulled into a
+				// project-local `.helm-charts/` directory (which only
+				// `kluctl helm-pull` creates, and this generated project never
+				// has one) and fails with "can't determine pulled chart dir.
+				// No base dir for charts found". Non-optional here: the
+				// default materialises, and an app that really wants the
+				// pre-pull path still wins with an explicit false.
+				helmChart: _chart & {skipPrePull: *true | bool}
 			}
 			if S.spec.storage != _|_ {
 				volumes: {

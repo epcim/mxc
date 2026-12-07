@@ -149,6 +149,38 @@ app-contract:
     echo "✓ Flux engine block rendered."
     echo "✓ Full-parameter projection validated."
 
+# Validate the kluctl plane projection that the jinja adapter consumes.
+# The renderer is kluctl itself, which CI does not have, so the gate asserts the
+# one value that decides HOW kluctl gets the chart: with `skipPrePull` set it
+# pulls into its own cache; without it, kluctl insists on a project-local
+# `.helm-charts/` directory (created only by `kluctl helm-pull`) and dies with
+# "can't determine pulled chart dir. No base dir for charts found".
+[group('test')]
+[no-cd]
+kluctl-plane:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd {{ _module_dir }}/../test
+    # A charted app leaves the plane with complete chart coordinates and a
+    # CONCRETE skipPrePull. An optional schema field with a default never
+    # survives `cue export`, so silence here means kluctl reads false.
+    cue export ./kluctl_plane.cue -e 'kluctlPlane.adapters.kluctl.output.apps.charted.helmChart' --out json | jq -e '
+      .repo == "https://helm.cilium.io/"
+      and .chartName == "cilium"
+      and .chartVersion == "1.20.5"
+      and .releaseName == "charted"
+      and .skipPrePull == true' >/dev/null
+    # The exporter hands kluctl the app dict as the deployment's var map, so the
+    # chart block must be a TOP-LEVEL key of that dict: helm-chart.yml reads the
+    # var `helmChart`, never `apps.<key>.helmChart`. A chartless app must not
+    # emit one (kluctl rejects an empty rendered helm-chart.yml), and an app
+    # that asks for the pre-pull path keeps its own value.
+    cue export ./kluctl_plane.cue -e 'kluctlPlane.adapters.kluctl.output.apps' --out json | jq -e '
+      (.["charted"] | has("helmChart")) and .["charted"].helmChart.skipPrePull == true
+      and .["prepulled"].helmChart.skipPrePull == false
+      and (.["chartless"] | has("helmChart") | not)' >/dev/null
+    echo "✓ Kluctl plane emits a renderable chart block."
+
 # The alpha gate: the topology gate under its CI name
 [group('test')]
 [no-cd]
@@ -230,6 +262,7 @@ all *args="":
     just mxc::test::index; and \
     just mxc::test::flux-chart; and \
     just mxc::test::app-contract; and \
+    just mxc::test::kluctl-plane; and \
     just mxc::test::alpha
 
     # Step 2: Validate Curated Docker Compose Schema
