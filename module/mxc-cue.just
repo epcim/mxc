@@ -166,13 +166,11 @@ render *args="":
         end
     end
 
-    # Remove stale overlays for this plane from a previous crashed run. Only
-    # files older than 1 minute are swept, so a concurrent run's live overlay
-    # is never deleted.
-    set -l stale (find "$ROOT" -maxdepth 1 -type f \( -name "zz_$PLANE.*.cue" -o -name "zz_defaults.*.cue" -o -name "zz_chain.*.cue" \) -mmin +1 2>/dev/null)
-    if test (count $stale) -gt 0
-        rm -f $stale
-    end
+    # Sweep stale overlays of crashed runs through the ONE shared recipe: it
+    # judges an overlay stale by pid liveness, never by age. A local copy of the
+    # rule here is what let the two sweeps drift apart and delete the live
+    # zz_<plane>.<pid>.cue of a sibling chunk render.
+    just -q mxc::_sweep-overlays "$ROOT"
 
     # AD-031 R2 bake: fold the ancestor defaults chain in a SEPARATE cue
     # process and inject the result as concrete data. Folding inside the

@@ -101,16 +101,31 @@ _cluster-root *args="":
 # Remove stale render overlays (zz_*.cue) from a cluster root. A crashed or
 # OOM-killed render leaves one behind; it imports an adapter into the cluster
 # package, so the next app-index query loads the whole adapter closure and can
-# die on memory. Only files older than one minute are removed, so the overlay
-# of a live concurrent run is never touched.
+# die on memory.
+#
+# Staleness is PID LIVENESS, never age: the file is zz_<plane>.<pid>.cue and its
+# owner can run for minutes (mxc::export --chunk --jobs N renders several at
+# once), so an age threshold deletes a sibling render's LIVE overlay and the
+# run dies with `import failed: stat ...zz_flux.<pid>.cue: no such file or
+# directory`. Every caller sweeps through this one recipe, so the rule cannot
+# drift between the export and render paths.
 [private]
 [no-cd]
 _sweep-overlays root="":
     #!/usr/bin/env fish
     set -l ROOT "{{ root }}"
     test -d "$ROOT"; or exit 0
-    set -l stale (find "$ROOT" -maxdepth 1 -type f -name 'zz_*.cue' -mmin +1 2>/dev/null)
-    test (count $stale) -gt 0; and rm -f $stale
+    for f in (find "$ROOT" -maxdepth 1 -type f -name 'zz_*.cue' 2>/dev/null)
+        # A name without the .<pid>. suffix proves nothing, so keep it.
+        # -f filters: no match yields an empty string, never the input.
+        set -l pid (string replace -rf '^zz_[^.]+\.([0-9]+)\.cue$' '$1' -- (path basename $f))
+        test -n "$pid"; or continue
+        # Alive (or this process): never delete. A recycled pid only leaks a
+        # file, a wrong delete breaks a running export.
+        test "$pid" = "$fish_pid"; and continue
+        kill -0 $pid 2>/dev/null; and continue
+        rm -f $f
+    end
 
 # Usage: just mxc::_app-ns <category> <appKey> [-d <cluster>]
 [group('mxc')]

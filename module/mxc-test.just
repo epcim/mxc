@@ -181,6 +181,34 @@ kluctl-plane:
       and (.["chartless"] | has("helmChart") | not)' >/dev/null
     echo "✓ Kluctl plane emits a renderable chart block."
 
+# The render overlay (zz_<plane>.<pid>.cue) of a crashed run stays behind and
+# pollutes the next package load, so every render sweeps. The sweep must judge
+# an overlay stale by PID liveness: --chunk --jobs N renders in parallel, and an
+# age threshold deleted a live sibling overlay mid-run (the chunk had run longer
+# than a minute), killing it with `import failed: stat ...zz_flux.<pid>.cue`.
+[group('test')]
+[no-cd]
+overlays:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd {{ _module_dir }}
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    # Live owner: this shell, back-dated so an age rule would call it stale.
+    printf 'package mxc\n' > "$tmp/zz_flux.$$.cue"
+    touch -t 202001010000 "$tmp/zz_flux.$$.cue"
+    # Dead owner: a reaped child, so the pid no longer exists.
+    (exit 0) & dead=$!
+    wait "$dead" 2>/dev/null || true
+    printf 'package mxc\n' > "$tmp/zz_flux.$dead.cue"
+    # No pid in the name: unattributable, so nothing may be claimed about it.
+    printf 'package mxc\n' > "$tmp/zz_flux.cue"
+    just -q mxc::_sweep-overlays "$tmp"
+    test -f "$tmp/zz_flux.$$.cue" || { echo "live overlay swept: zz_flux.$$.cue" >&2; exit 1; }
+    test ! -e "$tmp/zz_flux.$dead.cue" || { echo "dead overlay survived: zz_flux.$dead.cue" >&2; exit 1; }
+    test -f "$tmp/zz_flux.cue" || { echo "unattributable overlay swept: zz_flux.cue" >&2; exit 1; }
+    echo "✓ Overlay sweep keeps live pids and removes dead ones."
+
 # The alpha gate: the topology gate under its CI name
 [group('test')]
 [no-cd]
@@ -263,6 +291,7 @@ all *args="":
     just mxc::test::flux-chart; and \
     just mxc::test::app-contract; and \
     just mxc::test::kluctl-plane; and \
+    just mxc::test::overlays; and \
     just mxc::test::alpha
 
     # Step 2: Validate Curated Docker Compose Schema
