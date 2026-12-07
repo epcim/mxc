@@ -134,7 +134,9 @@ examples and the technical specs.
 
 Authors use MXC for:
 - defining and operating multiple private/business K8s lab clusters (as show-cased in this repository)
-- building community shared catalog [`mxc-library`](https://github.com/epcim/mxc-library) of common services (see [Community Stacks](#-mxc-library-collaborative-stack-portfolio--best-practices))
+- publishing their own `#App` packages as CUE OCI artifacts under their own namespace
+  (`mxc.apealive.traefik`, …), so another operator imports that package and overrides it
+  with their setup — see [Publishing and consuming packages](#-who-publishes-what)
 - enterprise setups, with extended [`#Topology`, `#Location`, `#Cluster`](#-core-schema-mapping--hierarchy-90-of-configurations) schemas (adapted to private platforms) and custom [`#Adapter(s)`](#-multi-engine-adapters--lifecycle-pipeline), to deploy and configure complex multi-cluster and multi-location application stacks
 
 ---
@@ -147,7 +149,7 @@ Authors use MXC for:
 - [Key Architectural Patterns & The Configuration Kernel](#-key-architectural-patterns--the-configuration-kernel)
   - [Project Vision & Design Intent](#-project-vision--design-intent)
   - [Core Philosophy](#-core-philosophy)
-- [mxc-library: Collaborative Stack Portfolio & Best Practices](#-mxc-library-collaborative-stack-portfolio--best-practices)
+- [Who publishes what: packages, not a central catalog](#who-publishes-what-packages-not-a-central-catalog)
 - [Core Schema Mapping & Hierarchy](#-core-schema-mapping--hierarchy-90-of-configurations)
 - [Multi-Engine Adapters & Lifecycle Pipeline](#-multi-engine-adapters--lifecycle-pipeline)
 - [Core Features & Advanced Capabilities](#-core-features--advanced-capabilities)
@@ -310,20 +312,37 @@ MXC is an open **design intent and unified integration framework** to wrap aroun
 
 ---
 
-## 📦 `mxc-library`: Collaborative Stack Portfolio & Best Practices
+## 📦 Who publishes what: packages, not a central catalog
 
-While `mxc` provides the core compiler engine, primitives, and output adapters, the companion [`mxc-library` repository](https://github.com/epcim/mxc-library) serves as a **collaborative community catalog** where multiple authors share, configure, and maintain a common portfolio of homelab, self-hosted, edge, and cloud-native applications.
+There is no central chart repository here, and that is deliberate. **Every operator
+publishes their own packages**, from their own namespace, and everyone else consumes them
+as a base.
 
-It provides real-world **best-practice examples** showing how to structure complex configuration options, parameter bindings, dynamic sizing flavors (`flavor`), and multi-engine deployment profiles across different target platforms.
+| Central Helm model | MXC model |
+|---|---|
+| one upstream repo owns each chart | each operator owns their packages, e.g. `mxc.apealive.traefik` |
+| a chart is generic, values are bolted on | a package is *already opinionated*: schema, defaults, adapters, and the operator's real values |
+| you fork a chart to change it | you `import` the package and unify (`&`) your deltas over it |
+| the registry is the product | the package is the product; the registry is just transport |
 
-### 1. Curated Community Stack Categories
-`mxc-library` organizes application stacks into clean, domain-specific modules:
+A published package is expected to be **complete**: the CUE `#App` schema, the adapter
+projections, the vendored upstream schema bits, and the values the author actually runs. It
+is not a skeleton with placeholders — that is what upstream charts already are.
 
-* 🛠️ **Infrastructure & Storage (`stacks/infra/`)**: Traefik, MetalLB, Cert-Manager, Velero, Longhorn, Grafana, Prometheus.
-* ⚡ **CI/CD & DevOps (`stacks/cicd/`)**: Woodpecker CI, Renovate Bot, Forgejo Runner, Harbor Registry.
-* 🌐 **Networking & VPN (`stacks/networking/`)**: NetBird client/routing gateways, PowerDNS, AdGuard Home.
-* 🤖 **AI & LLM Services (`stacks/ai/`)**: LiteLLM, Dify, Open-WebUI, Qdrant, Model Context Protocol (MCP) servers.
-* 🎮 **Media & Games (`stacks/media/`, `stacks/game/`)**: Emby, Silo, Minecraft, 2048, Tetris, Pacman.
+```cue
+// Consume someone else's package, override it for your environment.
+import traefik "github.com/epcim/mxc-library/stacks/infra/traefik"
+
+cluster: apps: edge: traefik: traefik.#Traefik & {
+    values: service: type: "LoadBalancer"
+    kustomize: namespace: "edge"
+}
+```
+
+The [`mxc-library` repository](https://github.com/epcim/mxc-library) still exists and still
+holds a portfolio of stacks — as **one publisher's packages**, useful as a reference and as
+a starting point. It is not a gate: your `mxc.app/` directory is a valid package source, and
+so is a private registry, a corporate Git host, or an OCI tag per release.
 
 ### 2. Multi-Library Composition (Mixing Public & Corporate Portfolios)
 MXC is designed for open composition. End-users are not restricted to a single monolithic library. Instead, they can mix and match multiple independent CUE stack libraries by declaring imports inside their cluster or host configuration.
@@ -632,8 +651,12 @@ mxc/
 #### 🟢 Standalone Mode (`mxc` only)
 Standard configurations compile, validate, and render using **only the files inside this directory**. This ensures the compiler can run offline, in air-gapped environments, or on simple clusters without downloading external library submodules.
 
-#### 🔵 Library Mode (`mxc` + `mxc-library`)
-For production-grade environments, the optional [`mxc-library` repository](https://github.com/epcim/mxc-library) provides an extensive, modular catalog of pre-configured application stacks. To keep the codebase DRY and maintainable, library adapters use **CUE module-level pass-through aliases** that dynamically import and inherit schemas from `mxc` over standard OCI registry schemas (`github.com/epcim/mxc/...`).
+#### 🔵 Package Mode (`mxc` + published packages)
+A package author publishes complete `#App` packages — schema, adapters, values — under their
+own namespace (`github.com/<owner>/mxc-<domain>`, or an OCI tag). Consumers import them and
+unify their deltas over them; `mxc` itself provides only the engine, the primitives and the
+adapter contracts. No central catalog sits in between, and a package is never a skeleton
+that needs values bolted on: it is what the author actually deploys.
 
 ---
 
@@ -955,7 +978,10 @@ dry-run, publication, and clean-consumer workflow.
    Strips unneeded configuration noise and projects only the precise subset of parameters required for a target engine, Terragrunt `.hcl` data model, software catalog, or AI/MCP context window — preventing context bloat.
 
 6. **`mxc-library` Integration**:
-   A collaborative community portfolio (`github.com/epcim/mxc-library`) of pre-configured, reusable workload stacks (`stacks/infra/`, `stacks/cicd/`, `stacks/networking/`, `stacks/ai/`, `stacks/media/`, `stacks/game/`). Can be combined with private corporate stack libraries via CUE unification (`&`; see [`mxc-library` Portfolio](#-mxc-library-collaborative-stack-portfolio--best-practices)).
+   One publisher's portfolio (`github.com/epcim/mxc-library`) of complete, reusable
+   workload packages (`stacks/infra/`, `stacks/cicd/`, …). Any operator publishes their own
+   the same way — there is no central catalog to be accepted into (see
+   [Who publishes what](#who-publishes-what-packages-not-a-central-catalog)).
 
 7. **OCI-Native Packaging Standard**:
    MXC ships base schemas, adapters, and `mxc.just` as a reference CUE OCI module (`github.com/epcim/mxc`). It defines an open packaging standard for teams to version and distribute their own custom CUE stack libraries over standard OCI registries (see [OCI Packaging Specification](#-oci-packaging-specification--the-universal-artifact-plane)).
