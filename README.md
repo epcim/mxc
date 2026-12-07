@@ -11,6 +11,16 @@ _(By following further, please acknowledge you have been warned that most of the
 
 *(Thirty seconds of reading. Then try it before you judge it.)*
 
+**At its core:**
+
+- **Not a configuration management system.** It replaces nothing — not Crossplane, not
+  your CM/IaC portfolio. It sits upstream of the deployment engines and feeds them
+  compiled parameters.
+- **A practical example of CUE used as a configuration layer**, for anything.
+- **A `cue export` of unified variable trees** into the output a consumer requires.
+- **A primitive schema for deployment configuration**, from one standalone application to
+  cluster- and topology-aware infrastructure.
+
 | MXC **is** ✅ | MXC **is not** ❌ |
 |---|---|
 | A compiler that releases **each application as an OCI package**. Once released, other users fetch it, use it, extend it, and override it — the same way you built it. | A configuration management system — nor a Crossplane / resource-definition replacement. |
@@ -113,17 +123,14 @@ how *you* become upstream for the next person.
 
 ---
 
+## 👥 Who uses it, and for what
 
+MXC is a declarative, type-safe, compile-time-validated **deployment parameters
+compiler**: it separates developer intent from the runtime engines, then compiles the
+inputs — the engines you already use do the deploying.
 
-MXC is a declarative, type-safe, and compile-time-validated **deployment parameters compiler**. It separates abstract developer **logical intent** from physical **runtime deployment engines** (such as Kluctl, Kustomize, and Helm): MXC compiles the inputs — the engines you already use do the deploying.
-
-🚀 **Documentation**: Explore [GitHub Pages Site](https://epcim.github.io/mxc) to view real-time compilation examples and read our technical specs.
-
-At its core, 
-- **MXC is NOT a configuration management system**: it replaces nothing (not Crossplane, not your CM/IaC portfolio) — it sits upstream of the deployment engines and feeds them compiled parameters.
-- **MXC is practical example of CUE lang used as configuration layer (for anything)**.
-- **MXC is cue export` of unified variable trees and configurations to required output**.
-- **MXC is deployment configuration primitive schema, from simple standalone applications to cluster and topology aware infrastructures**.
+🚀 **Documentation**: [GitHub Pages Site](https://epcim.github.io/mxc) — live compilation
+examples and the technical specs.
 
 Authors use MXC for:
 - defining and operating multiple private/business K8s lab clusters (as show-cased in this repository)
