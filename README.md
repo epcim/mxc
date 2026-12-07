@@ -72,11 +72,42 @@ the workload is blocked. Keeping the model at the technology layer means the esc
 is always open — stop using MXC and the output is still the YAML the engine already
 accepts.
 
-### The short version (three lines, no paperwork)
+### Using it: three lines
 
-1. Validate before you ship: `just mxc::test::all`. CUE is the grammar checker; typos fail the build, not the cluster.
-2. Your schema describes your world. Upstream's schema defines their tools. Never merge the two into a third dialect.
-3. Publish your schema as a module (`cue mod publish`) and the grammar flows on — *you* become upstream for the next person. That is the whole ecosystem loop.
+1. **Describe** — write your values as CUE against the package schemas: a cluster file
+   (`mxc-clusters/<cluster>/`), an app instance, a stack. No new dialect: fields are the
+   upstream chart's or CRD's, already typed.
+2. **Validate** — `just mxc::cue::vet` (= `cue vet ./...`). Every value is unified with its
+   schema; a misspelled key, a wrong type or a missing required field fails *here*, with
+   the file and line, not on the cluster.
+3. **Emit** — `just mxc::render -d mxc-clusters/<cluster>` (a thin wrapper over
+   `cue export`) produces the payload the engine reads; `just mxc::flux::diff` shows what
+   that payload would change before anything is applied.
+
+### Testing and publishing: what the recipes actually run
+
+`just mxc::test::all` is the CI gate, and it is not a wrapper around one command. It runs
+three groups and **aborts at the first failure** (`; and` chaining, not one command per
+line):
+
+| Group | What it proves | Raw equivalent |
+|---|---|---|
+| Core schemas | every `.cue` under `module/schema/` compiles | `cue vet ./schema/...` |
+| Fixtures and contracts | defaults fold, chart boilerplate, package split, index, app contract, alpha | `cue vet -c ./test/flux_chart.cue` + the `test::` recipes |
+| Examples | `mxc/examples` still compiles, so a feature is never only in one real cluster | `cue vet ./examples/...` |
+
+Each helper is a short recipe over a `cue` call: the recipe adds cluster resolution,
+registry config and ordering, and the raw command above still works on its own.
+
+Publishing keeps the same order — checks first, push last:
+
+```fish
+just mxc::packages::publish mxc 0.4.2   # tidy --check, vet, publish --dry-run, push
+cue mod publish 0.4.2                   # the raw call the recipe wraps
+```
+
+Your schema becomes a module other people can import; that is how the grammar flows on and
+how *you* become upstream for the next person.
 
 *(A human approved this section. The agents only did the typesetting.)*
 
