@@ -331,6 +331,8 @@ MXC is designed for open composition. End-users are not restricted to a single m
 Because CUE values are merged via **unification (`&`)**, multiple imported libraries define different aspects of the environment, and the CUE compiler merges them into a single coherent deployment profile:
 
 ```cue
+// Illustrative: `mxc-library` is public, the "company" one is a stand-in for
+// your private registry, so this block does not compile as written.
 package mxc
 
 import (
@@ -533,8 +535,15 @@ To prevent parameter drift and catch syntax or configuration errors before any m
 If you introduce a typo (such as setting `installCRD_typo: false` instead of `installCRDs: false`) inside `cert-manager.cue`:
 
 ```cue
+// The vendored chart contract, as imported into the app's package. Only
+// `installCRDs` exists, so the typo below cannot unify.
+#ValuesSchema: close({
+    installCRDs:  *true | bool
+    replicaCount: *1 | int
+})
+
 context: #ValuesSchema & {
-    installCRD_typo: false
+    installCRD_typo: false   // ✗ field not allowed
 }
 ```
 
@@ -570,7 +579,10 @@ MXC scales from single homelab instances to global multi-region cloud fleets (AW
 
 ### 🔌 Multi-Adapter Pipelines & Polymorphic Context
 MXC decouples workload configuration from rendering tools (Kluctl, Kustomize, Helm, ArgoCD, K0rdent, Terraform):
-* **Single & Multi-Adapter Chaining**: Workloads specify single adapters (`adapter: "kluctl"`) or ordered pipeline chains (`adapter: ["helm", "kustomize"]`).
+* **Engine blocks, not an adapter selector**: an app declares the engines it can feed with
+  an `engine:` block (`flux: {...}` for Flux, `kluctl: {...}` for the kluctl plane). There
+  is no `adapter:` field: the engine is chosen by the block you fill, and declaring both is
+  allowed because each plane reads its own.
 * **Polymorphic Context**: Application parameters (`context`) are validated against chart-specific `contextSchema` / `valuesSchema` contracts, while adapters handle execution scaffolding uniformly.
 
 ---
@@ -603,11 +615,13 @@ Install the pinned version with `go install cuelang.org/go/cmd/cue@v0.17.0`.
 mxc/
 ├── module/             # Publishable github.com/epcim/mxc CUE module
 │   ├── cue.mod/        # CUE module metadata
-│   ├── schema/         # Compiler rules (#App, #App, #Cluster, #Defaults, #Topology)
-│   │   ├── platforms/  # Target execution platform schemas (k8s, compose, aws, k0rdent)
-│   │   ├── mxc/        # Consolidated MXC reference profile & facets (#ImageSpec, #KubeSpec, #DefaultsMxc)
-│   │   ├── alpha/      # Deployment graph schemas (#TopologyAlpha, #DeployAlpha)
-│   │   └── external/   # Upstream schemas (Kustomize, NetBird, ArgoCD, Kluctl)
+│   ├── schema/         # Compiler rules (#App, #Cluster, #Defaults, #Topology)
+│   │   ├── mxc/        # Reference profile & facets (#ImageSpec, #KubeSpec, #DefaultsMxc,
+│   │   │               #App, #Cluster, #Topology)
+│   │   │   └── runtimes/  # Target runtime domains (k8s, compose, aws, k0rdent)
+│   │   ├── catalog/    # Software catalog schemas
+│   │   ├── secrets/    # Secret contracts (infisical, kubernetes, vault)
+│   │   └── external/   # Upstream schemas (Flux, Kustomize, Helm, CRDs)
 │   └── adapters/       # Kluctl, Helm, Kustomize, ArgoCD and catalog adapters
 ├── docs/               # Platform documentation & slideshows
 ├── examples/           # Consumer examples, not included in OCI
@@ -639,7 +653,7 @@ MXC separates the abstract logical definition of a workload from the physical en
              ┌────────────────────────────────┼────────────────────────────────┐
              ▼                                ▼                                ▼
    ┌──────────────────┐             ┌──────────────────┐             ┌──────────────────┐
-   │   #PlatformK8s   │             │ #PlatformCompose │             │   #PlatformAWS   │
+   │ runtimes.#K8s    │             │ runtimes.#Compose│             │ runtimes.#Aws    │
    │  Kubernetes      │             │  Docker Compose  │             │   Cloud / IaC    │
    └─────────┬────────┘             └─────────┬────────┘             └─────────┬────────┘
              │                                │                                │
@@ -649,16 +663,17 @@ MXC separates the abstract logical definition of a workload from the physical en
 
 ### Supported Runtime Targets
 
-1. ☸️ **Kubernetes (`#PlatformK8s`)**:
+1. ☸️ **Kubernetes (`runtimes.#K8s`, `schema/mxc/runtimes/k8s.cue`)**:
    - Generates production manifests for Kluctl, Helm, Kustomize, ArgoCD, or Mirantis K0rdent.
    - Enforces storage classes, ingress classes, network policies, and rollout restart cronjobs natively.
 
-2. 🐳 **Docker Compose (`#PlatformCompose`)**:
+2. 🐳 **Docker Compose (`runtimes.#Compose`, `schema/mxc/runtimes/compose.cue`)**:
    - Target standalone hosts, edge instances, or local containerized development environments.
-   - Defined in `schema/platforms/compose.cue` (`#PlatformCompose`) and validated directly against the official `cue.dev/x/dockercompose` schema during `just mxc::test::all`.
+   - Validated directly against the official `cue.dev/x/dockercompose` schema during
+     `just mxc::test::all`.
    - Exports clean, production-ready `docker-compose.yml` manifests.
 
-3. ☁️ **Cloud Infrastructure & IaC (`#PlatformAWS`, `#PlatformK0rdent`)**:
+3. ☁️ **Cloud Infrastructure & IaC (`runtimes.#Aws`, `runtimes.#K0rdent`)**:
    - Generates input variable maps for Terraform / OpenTofu, Cluster API, and AWS VPC/EKS deployments.
 
 4. 🖥️ **Bare-Metal & Virtual Machines**:
@@ -797,42 +812,80 @@ apps: hajimari: {
 }
 ```
 
-### 🔌 Adapter Selection & Multi-Adapter Chaining
+### 🔌 Engine Selection: one block per engine
 
-MXC applications can target a single deployment engine or an ordered pipeline of adapters:
+There is no `adapter:` field. An application feeds the engine whose block it declares, and
+the adapter that owns that block renders it. Declaring both is valid and useful during a
+migration window: the Flux adapter exports `flux:`, the kluctl adapter exports `kluctl:`,
+and each output is independent.
 
 ```cue
-// Single adapter (default: "kluctl")
 apps: webapp: {
     appName: "webapp"
-    adapter: "kluctl"
-    // ...
-}
+    values: replicas: 3
 
-// Multi-adapter execution / chaining (e.g. Helm rendering followed by Kustomize transformations)
-apps: complexApp: {
-    appName: "complexApp"
-    adapter: ["helm", "kustomize"]
-    // ...
+    // Flux plane: a HelmRelease rendered from the same values
+    flux: helmChart: {
+        chart:   "hajimari"
+        repoURL: "https://hajimari.io"
+        version: "2.0.2"
+    }
+
+    // kluctl plane: the bootstrap/recovery path, applied by `kluctl` itself
+    kluctl: helmChart: {
+        chart:   "hajimari"
+        repoURL: "https://hajimari.io"
+        version: "2.0.2"
+    }
 }
 ```
 
-### 📐 Projection Architecture & Custom Topologies
+**One engine owns an object at runtime.** Both blocks describe the *same* Kubernetes object,
+so only one engine may apply it. The collision is real and visible: a `kluctl` deploy over a
+Flux-managed release fails with
 
-Adapters project high-level topology into deployer-facing outputs via `#BaseProjection` and `#BaseAppAdapter`:
+```text
+Deployment/zone-service/traefik: conflict with "helm-controller".
+Field '.spec.minReadySeconds' not found in remote object
+```
 
-* **Standard Cluster Projections**: Default platform adapters (`kluctl`, `helm`, `kustomize`, `argocd`) iterate over `cluster.apps` (grouped by category) and project each `#App` / `#App` into target parameters.
-* **Custom Topology Projections**: For topologies using `#TopologyAlpha` (with `deploy.instances`), users can define dedicated projections that iterate over `deploy.instances` rather than `cluster.apps`:
+Keeping both blocks is therefore a bootstrap convenience (kluctl installs, Flux adopts),
+not a permanent double-management. Chart, repository and version live under the engine
+block because they are engine inputs, not app identity.
+
+---|---|---|
+| `schema.#BaseProjection` | one `#Cluster` (its `apps` inventory plus cluster globals) | the cluster-wide view a projection iterates |
+| `schema.#BaseAppAdapter` | one `#App` plus `#ClusterFacet` (name, environment, domain, defaults, env) | a per-app adapter never needs the app inventory |
+
+That split is AD-042 and it is a performance decision: passing the whole `#Cluster` into
+every app adapter made each app re-unify the full inventory, so a single-app export cost
+grew with the number of apps in the cluster. The facet carries only the cluster-level
+context an app can actually read.
+
+* **Standard projections** (`flux`, `kluctl`, `helm`, `kustomize`, `argocd`, `catalog`,
+  `servicecard`) iterate `cluster.apps`, group by category, and render every app.
+  Applicability stays adapter-owned: an app without the matching block renders nothing.
+* **Custom projections** replace the loop, not the contract: reuse `#BaseAppAdapter` and
+  feed it a `spec`/`cluster` pair from wherever your topology keeps its instances.
+
   ```cue
-  #DeployInstancesProjection: {
-      topology: #TopologyAlpha
-      output: {
-          for instName, instSpec in topology.deploy.instances {
-              "\(instName)": (adp_kustomize.#AppAdapter & {
-                  name: instName
-                  spec: instSpec.app
-                  cluster: topology.clusters[instSpec.cluster].cluster
-              }).output
+  import (
+      "github.com/epcim/mxc/schema"
+      adp_kustomize "github.com/epcim/mxc/adapters/kustomize"
+  )
+
+  #MyProjection: P=schema.#BaseProjection & {
+      apps: {
+          for catKey, catApps in P.cluster.apps {
+              for appKey, appSpec in catApps {
+                  "\(appSpec.appName)": (adp_kustomize.#AppAdapter & {
+                      spec: appSpec
+                      cluster: {
+                          clusterName: P.cluster.clusterName
+                          environment: P.cluster.environment
+                      }
+                  }).output
+              }
           }
       }
   }
@@ -894,7 +947,10 @@ dry-run, publication, and clean-consumer workflow.
    - Upstream Helm values schemas & Kubernetes CRDs (Traefik, NetBird, Velero, Cert-Manager; see [Upstream Schema Vendoring](#-upstream-chart--crd-schema-vendoring)).
 
 4. **Multi-Platform Target Agnosticism**:
-   Targets Kubernetes (`#PlatformK8s`), Docker Compose (`#PlatformCompose`), Cloud IaC (`#PlatformAWS` / Terraform), and Bare-Metal / Edge hosts (Proxmox, Talos OS, NetBox IPAM; see [Target Deployment Engines](#-target-deployment-engines)).
+   Targets Kubernetes (`runtimes.#K8s`), Docker Compose (`runtimes.#Compose`), cloud IaC
+   (`runtimes.#Aws`) and K0rdent (`runtimes.#K0rdent`). Bare-metal and edge hosts are not a
+   runtime: Proxmox, Talos OS and NetBox IPAM supply the machines the runtime runs on (see
+   [Target Deployment Engines](#-target-deployment-engines)).
 
 5. **Precision Projection & Anti-Overload**:
    Strips unneeded configuration noise and projects only the precise subset of parameters required for a target engine, Terragrunt `.hcl` data model, software catalog, or AI/MCP context window — preventing context bloat.

@@ -78,6 +78,20 @@ Currently, [`mxc/module/adapters/kluctl/projection.cue`](module/adapters/kluctl/
     1.  Build a Python/Go CLI tool (integrated as a `just` task, e.g., `just mxc::codegen-adapter`) that ingests a target Helm values schema and outputs a complete, type-safe CUE projection file.
     2.  Establish version-controlled schemas of major downstream templates (`bjw-s` v4, v5, etc.) and auto-swap the corresponding mapping adapter.
 
+### ⬜ Task 2.1b: Validate the README's CUE examples
+*   **Concept**: the snippets in `README.md` are documentation, so nothing compiles them, and
+    three of them had drifted from the schema by the time anyone looked: an `adapter:` field
+    that no longer exists, an undefined `#ValuesSchema`, and a projection loop that read
+    `cluster` where it needed `P.cluster`. All three passed review because CUE fragments are
+    valid on their own.
+*   **Action Items**:
+    1.  A recipe (e.g. `just mxc::test::readme`) that extracts every ```cue block, wraps each
+        in a package, and runs `cue vet -c`, with one explicit exclusion list for blocks that
+        are illustrative (private registry imports) or intentionally invalid (the typo
+        demonstration).
+    2.  Run it in `mxc::test::all`, so a schema rename fails the same way a broken projection
+        does — at the commit, not six weeks later.
+
 ### ⬜ Task 2.2: Post-Rendering KRM Pipelines (Cuestomize Model)
 *   **Concept**: Shift enforcement from pre-compilation graph unification to **post-rendering policy checking**.
 *   **Action Items**:
