@@ -19,6 +19,13 @@ This document tracks planned architectural refactors, automations, and enhanceme
 > `spec.dependsOn` for charted apps, `#FluxKustomization.dependsOn` for
 > chartless, compile-time resolution + cycle rejection, kluctl gate rejects
 > it initially). Implement only on the recorded trigger.
+>
+> **Pointer (2026-12-08)**: engine-integration PoC results (timoni / KubeVela /
+> cuex) landed in [`docs/engine-comparison.md`](docs/engine-comparison.md) and
+> [`docs/poc-reports.md`](docs/poc-reports.md); the actionable items are §3
+> below and map into [`docs/fix-phase-prompt.md`](docs/fix-phase-prompt.md)
+> (item 1.9, Phase 6). Independent re-verification handoff:
+> [`docs/second-pass-prompt.md`](docs/second-pass-prompt.md).
 
 ---
 
@@ -126,3 +133,26 @@ Currently, [`mxc/module/adapters/kluctl/projection.cue`](module/adapters/kluctl/
     2.  `kubectl diff --server-side` the rendered objects per app; wire as `just mxc::flux-render-diff <app>`.
     3.  Decide chart availability offline (registry pull through the network policy) and how templates that read Infisical-delivered secret references are handled (placeholder values, skip-diff list).
 *   **Status**: deferred by user decision, 2026-11-17 ("not needed now").
+
+---
+
+## 🧪 3. PoC-Derived Implementation Items (2026-12-08)
+
+*Verdicts from the adversarial PoC pass ([docs/poc-reports.md](docs/poc-reports.md)); each item maps into [`docs/fix-phase-prompt.md`](docs/fix-phase-prompt.md). Independent re-verification of every claim: [`docs/second-pass-prompt.md`](docs/second-pass-prompt.md).*
+
+### ⬜ Task 3.1: timoni plane — bundle emission (PoC A: survives-with-conditions)
+1.  `module/adapters/timoni/` plane per AD-041: emits `bundle.cue` per cluster — one instance per `#App` with a `timoni?` engine block (`name, module, version, values, namespace`), values fully resolved at compile (IPAM, defaults, FQDNs baked in).
+2.  **Image-triple rule (P1)**: emit the full repository+tag+digest, or leave images to module defaults — tag-only overrides silently pair with the module's stale static digest (PoC evidence: `nginx:1.41.0@sha256:<stale>`).
+3.  CI gates: `timoni mod vet` (a bad module name passes bundle-vet but fails build) and `timoni fmt --diff` on emitted bundles.
+4.  Dev mode `file://` local modules; published mode `oci://` + version+digest — never floating refs.
+*   **Effort**: plane small; an MXC-canonical module family (app-template equivalent with ingress/PVC/env/probes) is the medium, optional follow-up.
+
+### ⬜ Task 3.2: warm Go evaluator for the adapter layer (PoC B: mechanism confirmed)
+1.  The Phase-6 Go adapter evaluates the existing projection CUE in one persistent process — **plain cue-go only** (PoC-proven on a real MXC package: load once ~121 ms, then µs–ms per expression vs 0.15–0.3 s per fresh CLI process).
+2.  cuex (`kubevela/pkg`) only where provider side-effects are needed (data-plane reads: NetBox, cluster state) — budget the import: ~398 modules, replace-block replication mandatory, cue pinned 0.14.1, ~12.6 ms per provider call (coarse-grained use only).
+3.  Scale confirmation on a real cluster closure remains open — second-pass prompt, mission §1.
+
+### ⬜ Task 3.3: bridge-free export views + exporter revival (PoC C: refuted-as-stated → fix-phase item 1.9)
+1.  Restructure `#AppIdentity`'s `context`/`contextSchema` bridge comprehensions behind a projection so `#App`/`#Cluster`/`#Defaults` become OpenAPI-exportable (hard-blocked today, identically on cue 0.17 and 0.18); the same bridge-free view feeds the KubeVela definition factory — one restructure, two consumers.
+2.  Recreate the missing exporter recipe (`schema-export`-class — the committed `docs/generated-schema` files are orphans of a removed recipe) and wire it per definition in CI.
+3.  Bump the exporter toolchain to cue ≥ 0.18 (`#Network`-class definitions export faithfully there; hollow on 0.17).

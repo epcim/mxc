@@ -1,6 +1,8 @@
 
 # Performance-docs vs design-review comparison (code-grounded)
 
+*Related: [docs/fix-phase-prompt.md](fix-phase-prompt.md) — the remediation handoff this comparison feeds; [docs/adapter-design-review.md](adapter-design-review.md) — the original findings it corrects; [docs/engine-comparison.md](engine-comparison.md) — the engine direction (Phase 6).*
+
 Scope: `docs/EXPORT_PERFORMANCE.md` (rev 03c8aba), `docs/ADAPTER_PERFORMANCE_TODO.md`, `docs/adapter-design-review.md` vs `module/adapters/flux/projection.cue`, `module/adapters/kluctl/projection.cue`, `module/schema/merge.cue`, `module/schema/mxc/topology.cue`, `module/mxc.just`, `module/mxc-cue.just`, `module/mxc-kluctl-plane.just`. Read-only; nothing edited.
 
 ## (a) Agreement matrix

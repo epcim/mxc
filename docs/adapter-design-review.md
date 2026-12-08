@@ -83,3 +83,9 @@ A second read-only reviewer pass — now persisted at [docs/perf-design-comparis
 3. Move Flux owner election out of CUE into the export recipe; collapse the redundant `cue` processes per lifecycle command.
 4. Point CI at `mxc::test::all`; fix AGENTS.md command drift.
 5. Only then: relocate remaining adapter defaults domain-by-domain with alias windows (per the phased-deprecation pattern).
+
+## Related
+
+- [docs/perf-design-comparison.md](perf-design-comparison.md) — settles this review's performance conflicts (finding 6/7 corrections) and supplies the 12-item improvement plan.
+- [docs/engine-comparison.md](engine-comparison.md) — extends this review's adapter direction into the timoni/KubeVela/K0rdent evaluation (Phase 6 material).
+- [docs/fix-phase-prompt.md](fix-phase-prompt.md) — the remediation handoff built from this review.

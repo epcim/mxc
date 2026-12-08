@@ -169,6 +169,8 @@ Authors use MXC for:
 - [Example Setup Walkthrough](#-example-setup-walkthrough)
 - [Schema Migrations](#-schema-migrations)
 - [Future-Proof OCI Portability](#-future-proof-oci-portability)
+- [Related Projects — Complements, Not Competitors](#-related-projects--complements-not-competitors)
+- [Possible Integrations (with short examples)](#-possible-integrations-with-short-examples)
 - [AI Agents & LLM Processing Guide](#-ai-agents--llm-processing-guide)
 
 ---
@@ -943,6 +945,108 @@ To support publishing and pulling both `mxc` and `mxc-library` as separate, inde
 
 See [`docs/oci-publishing.md`](docs/oci-publishing.md) for the validated GHCR
 dry-run, publication, and clean-consumer workflow.
+
+---
+
+## 🔭 Related Projects — Complements, Not Competitors
+
+MXC is a compiler; these projects render, deploy, and run. Each is a potential consumer of MXC's output (a plane in the adapter model) — not a rival. How MXC complements each:
+
+| Project | What it is | How MXC complements it |
+|---|---|---|
+| [timoni](https://github.com/stefanprodan/timoni) | CUE + OCI render/apply engine (Go binary, server-side apply) — MXC's closest cousin | MXC compiles the estate and emits `bundle.cue` with fully-resolved values (IPAM, defaults, FQDNs baked in); timoni renders and applies. |
+| [KubeVela](https://github.com/kubevela/kubevela) | OAM application-delivery control plane with CUE definitions (components, traits, workflows, policies) | MXC generates CUE ComponentDefinitions from stacks and projects `#App` instances to Application CRs; KubeVela supplies the runtime delivery MXC deliberately has not built. |
+| [K0rdent](https://github.com/k0rdent) | Mirantis fleet management: CAPI ClusterDeployments, Helm ServiceTemplates, MultiClusterService | MXC projects MultiClusterService specs and validates against Mirantis upstream schemas; k0rdent owns cluster lifecycle. |
+| Crossplane | Control plane for cloud resources as Kubernetes APIs | Adjacent: it *manages* infrastructure; MXC compiles the parameters that feed both it and the app engines. Neither replaces the other. |
+| Cuestomize | KRM post-render policy checking in CUE | The gold standard for auditing rendered YAML before apply — a natural future gate for MXC output. |
+
+Full evaluation — verdicts, head-to-heads, and `#App` integration sketches: [docs/engine-comparison.md](docs/engine-comparison.md).
+
+## 🧩 Possible Integrations (with short examples)
+
+MXC compiles; these consume. Every integration is a **plane** — the same `files` output contract for all of them. Verdicts below are PoC-verified ([docs/poc-reports.md](docs/poc-reports.md)); details in [docs/engine-comparison.md](docs/engine-comparison.md).
+
+### timoni — deploy plane (PoC-verified)
+
+MXC compiles the app tree and emits a **`bundle.cue`** with fully-resolved values; timoni renders and applies (SSA, prune, drift exit-codes). Local modules via `file://` work offline — no registry needed for dev.
+
+```cue
+// #App engine block (AD-028/042 — engine-owned coordinates)
+web: mxc.#App & {
+    timoni: {
+        name:    "web"                             // bundle instance ownership key
+        module:  "oci://ghcr.io/acme/modules/web"   // file://… for local dev
+        version: "1.2.3"                            // pin version+digest — never floating
+    }
+}
+```
+
+```cue
+// emitted per cluster: bundle.cue — values fully resolved (IPAM, defaults, FQDNs baked in)
+bundle: instances: web: {
+    module:    url: "file://modules/web"
+    namespace: "web"
+    values: {
+        image:    {repository: "nginx", tag: "1.41.0", digest: "sha256:…"}
+        replicas: 2
+        service:  port: 8080
+    }
+}
+```
+
+PoC rule: always emit the **full image triple** (repository+tag+digest) — tag-only overrides silently pair with the module's stale default digest.
+
+### KubeVela — runtime delivery plane + definition factory
+
+MXC generates CUE **definitions** from stacks and projects `#App` instances to Application CRs; KubeVela supplies the runtime semantics (rollout, suspend, notification, multi-cluster policies) MXC deliberately never builds.
+
+```cue
+// stack → ComponentDefinition (generated once; the platform team curates)
+parameter: {              // the stack's contextSchema becomes the parameter block
+    replicas: *1 | int
+    image:   string
+}
+output: deployment: {…}   // the projection CUE becomes the output template
+```
+
+```yaml
+# emitted per app: Application CR (traits from expose/flavor, policies from #Topology)
+apiVersion: core.oam.dev/v1beta1
+kind: Application
+spec:
+  components:
+    - type: mxc-web
+      properties: {image: "nginx:1.41.0", replicas: 2}
+```
+
+Note (PoC C): the same **bridge-free contract view** needed to export `#App` as OpenAPI is what feeds the definition factory — one restructure (fix-phase item 1.9), two consumers.
+
+### cuex / warm Go evaluator (Phase-6 direction)
+
+The future Go adapter evaluates the existing projection CUE in **one persistent process** — plain cue-go suffices (PoC-verified: load once ~121 ms, then µs–ms per expression); cuex (`kubevela/pkg`) adds typed **provider calls** for side-effect reads (NetBox, cluster state) at a real dependency cost (~400 modules, replace-block replication, cue pinned 0.14.1).
+
+```go
+// load once, evaluate many — the measured per-process floor disappears
+v := ctx.BuildInstance(load.Instances(nil, cfg)[0])     // paid once
+_ = v.LookupPath(cue.ParsePath("adapters.flux.output.apps")) // µs–ms
+```
+
+### K0rdent — fleet plane (already wired)
+
+MXC projects `MultiClusterService` specs, validated against vendored Mirantis schemas; k0rdent owns cluster lifecycle.
+
+```cue
+n8n: mxc.#App & {
+    k0rdent: {
+        template:    "n8n-standard"
+        serviceSpec: {serviceName: "n8n", deployment: "multicluster"}
+    }
+}
+```
+
+### Data plane — NetBox / Backstage (roadmap)
+
+The `#Network` definitions are NetBox IPAM data in minimalist form; adapters export compiled data back into NetBox, and the end-to-end-documented graph yields derived artifacts — **IP/port connection matrices** into Backstage, diagrams, or Backstage reads via tooling. Live reads at compile time would ride the cuex provider pattern — an optional online mode; offline-first stays the default.
 
 ---
 
