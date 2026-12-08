@@ -34,7 +34,10 @@ topology:
     (cd {{ _module_dir }}/../test && cue export ./topology.cue -e adapterIdentityFixture --out json) | jq -e '.simple.output.appName == "kafka" and .customized.appInstance == "kafka-shard-0"' >/dev/null
     (cd {{ _module_dir }}/../test && cue export ./bind.cue -e bindFlux.adapters.flux.output.apps --out json) | jq -e 'keys == ["podinfo/podinfo"]' >/dev/null
     (cd {{ _module_dir }}/../test && cue export ./bind.cue -e bindFluxFiltered.adapters.flux.output.apps --out json) | jq -e 'keys == ["podinfo/podinfo"]' >/dev/null
-    (cd {{ _module_dir }}/../test && cue export ./bind.cue -e bindCatalog.adapters.catalog.apps --out json) | jq -e 'keys == ["podinfo"]' >/dev/null
+    # The catalog is keyed by the model identity `<category>/<appKey>`, not by
+    # appName: appName is not unique across categories (sys/traefik and
+    # zone-service/traefik both say "traefik").
+    (cd {{ _module_dir }}/../test && cue export ./bind.cue -e bindCatalog.adapters.catalog.apps --out json) | jq -e 'keys == ["demo/podinfo"]' >/dev/null
 
 # Address and plane-resolution gate. The selector index is the one structure
 # every command depends on, and it broke twice (a guarded namespace expression,
@@ -85,7 +88,9 @@ defaults-fold:
     # cluster win over the root per key.
     cue export . -e adapters.flux.defaults --out json | jq -e '.env.TZ == "UTC" and .env.GLOBAL_TIER == "site" and .env.CLUSTER_SEAT == "prague" and .k8s.storage.defaultClass == "longhorn" and .k8s.storage.classes.fast == "local-path" and .k8s.storage.classes.backup == "s3" and .k8s.distribution == "k8s"' >/dev/null
     # Both apps export; one takes the folded defaults, one extends them.
-    cue export . -e 'adapters.flux.output.apps' --out json | jq -e '.["plain/plain"] != null and .["extended/extended"] != null' >/dev/null
+    # One engine block decides the plane (AD-041), so only a declared flux app
+    # is in the Flux export; the key is <namespace>/<appName>.
+    cue export . -e 'adapters.flux.output.apps' --out json | jq -e '.["demo/plain"] != null and .["demo/extended"] != null' >/dev/null
     # The app take-and-extend contract: override, delete, append, nested map.
     cd {{ _module_dir }}/../test
     cue export ./defaults_merge.cue -e 'foldResolved' --out json | jq -e '.env.TIER == "lab" and .env.ZONE == "prague" and .env.TZ == "UTC" and .k8s.storage.defaultClass == "longhorn" and .k8s.storage.classes.fast == "local-path" and .extra.one == "value"' >/dev/null
@@ -118,23 +123,26 @@ app-contract:
     cd {{ _module_dir }}/../test
     cue vet -c=false ./contract.cue
     # One dataset per app carries every domain: universal keys, container keys,
-    # the resolved chart coordinates, and the engine blocks.
+    # the resolved chart coordinates, and the engine blocks. Keyed by the model
+    # identity `<category>/<appKey>`, like the Flux plane.
     cue export ./contract.cue -e contractCatalog.adapters.catalog.apps --out json | jq -e '
-      .chartapp.helmChart.chartName == "demo"
-      and .chartapp.helmChart.chartVersion == "1.2.3"
-      and .chartapp.helmChart.releaseName == "chartapp"
-      and .chartapp.values.replicas == 2
-      and (.chartapp | has("image") | not)
-      and .containerapp.image.tag == "1.0.0"
-      and .containerapp.ports.http.port == 8080
-      and .containerapp.expose.http.target == "ingress"
-      and .containerapp.storage.data.size == "1Gi"
-      and .containerapp.appFqdn == "containerapp.contract.test"
-      and .containerapp.flavor == "small"
-      and .containerapp.tags == ["fixture", "contract"]
-      and .containerapp.defaults.env.APP_VAR == "1"
-      and (.containerapp.secrets.demo.token == "reference")
-      and (.containerapp | has("helmChart") | not)
+      (.["demo/chartapp"]) as $chart
+      | (.["demo/containerapp"]) as $container
+      | $chart.helmChart.chartName == "demo"
+      and $chart.helmChart.chartVersion == "1.2.3"
+      and $chart.helmChart.releaseName == "chartapp"
+      and $chart.values.replicas == 2
+      and ($chart | has("image") | not)
+      and $container.image.tag == "1.0.0"
+      and $container.ports.http.port == 8080
+      and $container.expose.http.target == "ingress"
+      and $container.storage.data.size == "1Gi"
+      and $container.appFqdn == "containerapp.contract.test"
+      and $container.flavor == "small"
+      and $container.tags == ["fixture", "contract"]
+      and $container.defaults.env.APP_VAR == "1"
+      and ($container.secrets.demo.token == "reference")
+      and ($container | has("helmChart") | not)
     ' >/dev/null
     # AD-028 Stage C (C2): the Flux engine block reaches the HelmRelease, and
     # the adapter default is preserved where the block is silent.
@@ -195,6 +203,67 @@ kluctl-plane:
         exit 1
     fi
     echo "✓ Kluctl plane values reach the chart, nothing shadows them."
+
+# The kluctl plane end to end on the demo cluster: one `mxc::export --adapters
+# kluctl` for a model that carries the three app shapes the plane meets on a real
+# cluster, then assert the generated project. kluctl itself is not in CI, so the
+# project files are the contract the renderer reads.
+#
+# The export writes a whole project beside the model, so this gate exports a
+# scratch copy: a gate must not leave a project in the repository.
+[group('test')]
+[no-cd]
+kluctl-demo:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd {{ GIT_ROOT }}
+    demo=mxc/demo/cluster-kluctl
+    # Two levels under the mxc checkout, the same depth as demo/<name>: the
+    # committed cue.mod symlink to module/ is relative and would miss otherwise.
+    out=mxc/.build/kluctl-demo
+    # The model compiles with the committed example binding (bind.cue).
+    cue -C "$demo" vet ./... -c=false
+    rm -rf "$out"
+    mkdir -p "$out"
+    cp -a "$demo"/. "$out"/
+    # A project left by an earlier manual export would hide a broken export.
+    rm -rf "$out/.mxc"
+    just mxc::export -d "$out" --adapters kluctl
+    proj="$out/.mxc/kluctl"
+
+    # Charted app: complete coordinates, the chart values, and a CONCRETE
+    # skipPrePull. An optional field's default never survives `cue export`, and
+    # an absent key makes kluctl demand a pre-pulled chart dir this project
+    # never has.
+    yq -e '.apps.traefik.helmChart.chartName == "traefik"' "$proj/vars.yml" >/dev/null
+    yq -e '.apps.traefik.helmChart.skipPrePull == true' "$proj/vars.yml" >/dev/null
+    yq -e '.apps.traefik.values.deployment.replicas == 1' "$proj/vars.yml" >/dev/null
+
+    # Chart-less app: no chart block, and a resource list that names only the
+    # overlay the plane writes. A `helm-rendered.yaml` here points at a file
+    # nobody renders.
+    yq -e '.apps["network-policies"] | has("helmChart") | not' "$proj/vars.yml" >/dev/null
+    yq -e '.apps["network-policies"].kustomize.resources[0] == "overlays/mxc-overlays.yaml"
+           and (.apps["network-policies"].kustomize.resources | length) == 1' "$proj/vars.yml" >/dev/null
+
+    # Both-plane app: each plane exports its own copy of the same app. This is
+    # the double-claim trap, shown on purpose; one plane may apply at runtime.
+    yq -e '.apps.podinfo.helmChart.chartName == "podinfo"' "$proj/vars.yml" >/dev/null
+
+    # One include per kluctl app, and the chartless app gets the chartless
+    # template set (kluctl rejects an empty rendered helm-chart.yml).
+    # The include file carries jinja braces, so it is not valid YAML: grep.
+    test "$(grep -c '^  - path: ' "$proj/apps/deployment.yml")" = 3
+    test "$(grep -c '^  - path: ../adapter-chartless' "$proj/apps/deployment.yml")" = 1
+    grep -q 'tags: \[infra, traefik\]' "$proj/apps/deployment.yml"
+    grep -q 'tags: \[infra, network-policies\]' "$proj/apps/deployment.yml"
+    grep -q 'tags: \[infra, podinfo\]' "$proj/apps/deployment.yml"
+
+    # Namespaces first: kluctl does not create them, and a chart in a missing
+    # namespace fails the whole deploy.
+    yq -e '.deployments[0].path == "namespaces"' "$proj/deployment.yml" >/dev/null
+    yq -e '.deployments[1].include == "apps"' "$proj/deployment.yml" >/dev/null
+    echo "✓ Kluctl demo cluster exports a renderable project (3 app shapes)."
 
 # A render must never write into the package it renders. mxc::cue::render stages
 # a private copy and writes its overlay THERE, so the renders that
@@ -332,6 +401,7 @@ all *args="":
     just mxc::test::flux-chart; and \
     just mxc::test::app-contract; and \
     just mxc::test::kluctl-plane; and \
+    just mxc::test::kluctl-demo; and \
     just mxc::test::render-stage; and \
     just mxc::test::alpha
 
