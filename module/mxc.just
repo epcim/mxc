@@ -253,8 +253,16 @@ apps *args="":
 #
 # Usage: just mxc::export [app] [--adapters flux,kluctl] [--chain '<cue list expr>'] [--pkg <import-path>] [-e/--expr <expr>] [--chunk] [--jobs N] [-d/--dest <cluster>]
 # Examples:
-#   just mxc::export -d <cluster> --adapters flux,kluctl   # standard form, one cue process
+#   just mxc::export -d <cluster> --adapters flux,kluctl   # one process, adapters in sequence
+#   just mxc::export -d <cluster> --adapters flux,kluctl   # (or run them concurrently, see below)
 #   just mxc::export -d <cluster> --chunk --jobs 6          # only for an oversized model
+#
+# ADAPTERS ARE INDEPENDENT, so they can run as two processes. Each writes its own output
+# tree (.mxc/flux, .mxc/kluctl) and the render stages the package, so nothing is shared:
+#
+#   just mxc::export -d <cluster> --adapters kluctl &
+#   just mxc::export -d <cluster> --adapters flux
+#   wait
 #   just mxc::export -d mxc-clusters/cluster-home                         # all apps, flux
 #   just mxc::export podinfo -d mxc/demo/cluster-flux                     # one app, flux
 #   just mxc::export -e cluster.network -d mxc-clusters/cluster-home       # raw CUE expression
