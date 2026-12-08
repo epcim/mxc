@@ -220,10 +220,11 @@ kluctl-demo:
     demo=mxc/demo/cluster-kluctl
     # Two levels under the mxc checkout, the same depth as demo/<name>: the
     # committed cue.mod symlink to module/ is relative and would miss otherwise.
-    out=mxc/.build/kluctl-demo
+    # Per process: two suites running at once must not delete each other's copy.
+    out=mxc/.build/kluctl-demo.$$
+    trap 'rm -rf "$out"' EXIT
     # The model compiles with the committed example binding (bind.cue).
     cue -C "$demo" vet ./... -c=false
-    rm -rf "$out"
     mkdir -p "$out"
     cp -a "$demo"/. "$out"/
     # A project left by an earlier manual export would hide a broken export.

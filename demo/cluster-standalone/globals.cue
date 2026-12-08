@@ -5,6 +5,7 @@ import (
 	"github.com/epcim/mxc/schema/mxc:mxc"
 	adp_argocd "github.com/epcim/mxc/adapters/argocd:argocd"
 	adp_kluctl "github.com/epcim/mxc/adapters/kluctl:kluctl"
+	adp_timoni "github.com/epcim/mxc/adapters/timoni:timoni"
 	adp_catalog "github.com/epcim/mxc/adapters/catalog:catalog"
 )
 
@@ -41,6 +42,7 @@ adapters: {
 	}
 	kluctl:  adp_kluctl.#Projection
 	argocd:  adp_argocd.#Projection
+	timoni:  adp_timoni.#Projection
 	catalog: adp_catalog.#Projection
 }
 

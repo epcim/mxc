@@ -140,7 +140,10 @@ Currently, [`mxc/module/adapters/kluctl/projection.cue`](module/adapters/kluctl/
 
 *Verdicts from the adversarial PoC pass ([docs/poc-reports.md](docs/poc-reports.md)); each item maps into [`docs/fix-phase-prompt.md`](docs/fix-phase-prompt.md). Independent re-verification of every claim: [`docs/second-pass-prompt.md`](docs/second-pass-prompt.md).*
 
-### ⬜ Task 3.1: timoni plane — bundle emission (PoC A: survives-with-conditions)
+### 🟨 Task 3.1: timoni plane — bundle emission (PoC A: survives-with-conditions)
+
+*   **Status (2026-12-08): the plane landed.** `module/adapters/timoni/` (bind + projection), the `timoni?` engine block on `#AppIdentity`, and demo fixtures: `demo/cluster-flux` (working `just mxc::export --adapters timoni`, a `timoni bundle vet` round-trip on the emitted fragment, `check.cue` assertions) and `demo/cluster-standalone` (illustrative binding). Remaining from this task: the image-triple enforcement point, the CI gates (`timoni mod vet`, `timoni fmt --diff`), and the optional MXC-canonical module family.
+
 1.  `module/adapters/timoni/` plane per AD-041: emits `bundle.cue` per cluster — one instance per `#App` with a `timoni?` engine block (`name, module, version, values, namespace`), values fully resolved at compile (IPAM, defaults, FQDNs baked in).
 2.  **Image-triple rule (P1)**: emit the full repository+tag+digest, or leave images to module defaults — tag-only overrides silently pair with the module's stale static digest (PoC evidence: `nginx:1.41.0@sha256:<stale>`).
 3.  CI gates: `timoni mod vet` (a bad module name passes bundle-vet but fails build) and `timoni fmt --diff` on emitted bundles.

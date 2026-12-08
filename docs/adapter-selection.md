@@ -19,14 +19,25 @@ Precedence: `--adapters` flag (comma list or repeated) > `MXC_ADAPTERS` >
 default `flux`.
 
 Discovery: a plane is a directory under `mxc/module/adapters/` that declares
-`#Bind:`. Today that is `argocd, catalog, flux, helm, kustomize, servicecard`.
-A directory without `#Bind` is not selectable. A package outside the module is
+`#Bind:`. Today that is `argocd, catalog, flux, helm, kustomize, servicecard,
+timoni`. A directory without `#Bind` is not selectable. A package outside the module is
 selected with `--pkg <import-path>`; it must expose the same `#Bind` shape.
 
 Unknown names fail closed and print the discovered planes.
 
-`flux` is the only ENABLED deployer today. `kluctl` is deferred, not removed:
-it declares no `#Bind` yet.
+Plane status (2026-12-08):
+
+- `flux` — the enabled in-cluster deployer (GitOps pull).
+- `timoni` — the push-based CLI plane (PoC A, 2026-12-08): one bundle
+  fragment per bound app under `.mxc/timoni/apps/<name>.yaml`; fragments
+  unify into one bundle (`timoni bundle vet -f .mxc/timoni/apps/*.yaml`).
+  Coordinates are engine-owned: the `timoni?` block on `#AppIdentity`
+  (`name, module, version, values, namespace`). The bundle head
+  (`apiVersion` + `name`) is carried by the lexicographically first bound
+  app so fragments never conflict.
+- `argocd` — **NOT IMPLEMENTED**, dormant until real demand (2026-12-08);
+  `#Bind` stays for discovery only. Do not extend.
+- `kluctl` — the bootstrap plane; deferred as a general app plane.
 
 ## Rendering and storing
 

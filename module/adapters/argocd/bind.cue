@@ -1,4 +1,10 @@
 // vim: set ts=2 sw=2 et :
+// STATUS (2026-12-08): NOT IMPLEMENTED — dormant until real demand (operator
+// decision). This plane declares #Bind for discovery but ships no working
+// output contract and no consumer; it is schema-only. Do not extend it. Wire a
+// real Application projection only when demand exists — see
+// docs/second-pass-prompt.md §4B, docs/engine-comparison.md, and
+// docs/adapter-design-review.md (the chart-pin triplication finding).
 package argocd
 
 import "github.com/epcim/mxc/schema/mxc"

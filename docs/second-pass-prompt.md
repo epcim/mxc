@@ -43,7 +43,32 @@ Bonus finding to verify: full-tree export fails on incomplete adapter constraint
 - **Definition-factory emission:** stack `contextSchema` → definition `parameter:` block, projection CUE → `output:` template — a worked example on one real mxc-library-style stack.
 - **timoni plane contract:** what `module/adapters/timoni/` emits (bundle.cue per cluster, per-instance values), where the image-triple rule is enforced (schema layer? projection?), and the dev (`file://`) vs published (`oci://`) mode split.
 
-### 4. Amend the plan where your findings disagree
+### 4. The adapter disposition query — the implementation mechanism first, the planes second
+
+Two distinct questions, in this order:
+
+**A. The implementation mechanism (the primary question).** Today every plane is a CUE package under `module/adapters/<plane>/` (projection.cue and friends), compiled by the stock `cue` CLI per command. Evaluate **keep / simplify / replace** for the implementation itself:
+- **keep** — CUE adapters, per-command invocation (current): pays the ~6 s fixed floor per process, per command;
+- **simplify** — the same CUE adapters, thinned by Phase 1 (defaults relocated, schemas vendored — measure how little `projection.cue` can remain) plus the Phase 3 recipe reductions;
+- **replace** — (i) one persistent **plain-cue-go evaluator** executing the same projection CUE (PoC B: mechanism proven, zero new deps); (ii) a **cuex-based** Go evaluator with provider packages (PoC B: +398 modules, replace-block replication, cue 0.14.1); (iii) **generated projection code** (TODO Task 2.1 codegen direction); (iv) **native tool integrations per plane** (timoni bundle emission is the proven case).
+- Off the table regardless: adapters regrowing defaults (the CM-system smell), or non-CUE schemas.
+
+Recommend ONE implementation direction, with the migration sequence and what stays byte-stable.
+
+**B. The per-plane dispositions.** For each existing adapter — and the candidate additions — answer with evidence: **keep-as-is / simplify / replace / deprecate / add**. The specific questions:
+
+- **flux** — the primary, the only schema-checked plane. After Phase 1 thins it (defaults relocated, HelmRepository/Kustomization CRDs vendored, owner election recipe-side), is anything left besides pure projection? The delivery-model split: bootstrap is inherently push (something external must install the controllers); day-2 may be pull (GitOps) or push — does MXC want one applier for both phases, or two (a bootstrap applier + flux for day-2)?
+- **kluctl** — **the bootstrap plane, operator-recommended (2026-12-08)**: the operator recommends kluctl for the bootstrap role — fast, CLI-first, repeatable, an experience that currently feels unbeatable for the bootstrap loop. This is a **recommendation, not a rule**: the disposition stays open. Evaluate the alternatives on their merits — a timoni bootstrap bundle (push-based, PoC A evidence; also CLI-first and repeatable — compare honestly), or raw manifests + kubectl for a small bootstrap set — weighing migration cost against what kluctl already delivers. Regardless of the applier chosen, the plane work is scoped: migrate the Jinja surface into CUE only where the bootstrap set still needs it (flux, CNI, ingress, cert-manager-class apps); the two-layer "adapter vars first / projection wins" merge and the overlays (PVC, rollout-restart) stay unless the disposition says otherwise.
+- **helm/app-template** — after Phase 1.1 wires the upstream values schema, how much of `projection.cue:34-115` remains? The ideal answer is a thin projection the schema validates — measure the gap.
+- **kustomize** — a base adapter. Which overlays survive once defaults relocate (the pvc.yaml longhorn rule is Phase 1.4)?
+- **argocd** — schema-only today: implement the Application plane as a real projection, or drop the pretense and document it not-implemented until demand exists. Pick one honestly.
+- **catalog / servicecard / secrets** — utility planes. Spot-check each for hidden defaults and whether it earns its maintenance.
+- **timoni plane (candidate — PoC-verified)** — add or not: the push-based render/apply plane (bundle emission, image-triple rule, `file://` dev / `oci://`+digest published). It is also a live candidate for the **bootstrap role** (a bootstrap bundle installing flux + base infra) — evaluate against kluctl's bootstrap ownership above.
+- **kubevela plane (candidate)** — add or not: the Application projection + definition factory (medium effort, gated on the bridge-free views of mission §3).
+
+Constraints on any disposition: byte-stable value surfaces + alias windows; deprecations follow the phased pattern (AGENTS.md §10); the perf docs' adapter work rules bind any simplification; every disposition cites measured evidence (EXPORT_PERFORMANCE protocol) or source paths — not taste.
+
+### 5. Amend the plan where your findings disagree
 
 The fix-phase prompt is a living document. Mark each PoC-amended claim confirmed/refuted/amended-with-your-evidence and rewrite affected work items. Do not rewrite the whole plan unless your findings demand it — a dated delta section is acceptable.
 
@@ -67,8 +92,9 @@ The fix-phase prompt is a living document. Mark each PoC-amended claim confirmed
 1. **Verdict amendment table**: each headline claim → confirmed / refuted / amended, with *your own* evidence (paths, numbers, commands).
 2. **Closed-caveat list** (the four items in mission §2).
 3. **Three design sketches** (bridge-free view; definition factory; timoni plane contract).
-4. **Updated docs** — append your reproduction results to `docs/engine-comparison.md`'s PoC section and amend `docs/fix-phase-prompt.md` (or add a dated delta section); update `docs/poc-reports.md` with reproduction notes.
-5. **CHANGELOG entry.**
+4. **Adapter disposition matrix** — the implementation-mechanism recommendation (per-command CUE vs persistent plain-cue-go evaluator vs cuex vs generated/native — mission §4A) plus per-plane dispositions including the timoni and kubevela add-candidates (§4B), each with evidence, migration cost, and sequencing.
+5. **Updated docs** — append your reproduction results to `docs/engine-comparison.md`'s PoC section and amend `docs/fix-phase-prompt.md` (or add a dated delta section); update `docs/poc-reports.md` with reproduction notes.
+6. **CHANGELOG entry.**
 
 ## Anti-rubber-stamp rule
 

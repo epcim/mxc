@@ -1,4 +1,4 @@
-// Schema: [apps.cue](../../module/schema/apps.cue#L4) -> mxc.#App
+// Schema: [app.cue](../../module/schema/mxc/app.cue) -> mxc.#App
 // cue-language-server: $schema=../../docs/generated-schema/mxc-cluster.schema.json
 // vim: set ts=2 sw=2 et :
 package mxc
@@ -105,6 +105,25 @@ cluster: apps: {
 					SMTP_USER:  secrets.notifications.user
 					SMTP_PASS:  secrets.notifications.pass
 					SMTP_FROM:  secrets.notifications.addr
+				}
+			}
+		}
+	}
+
+	// timoni plane fixture (AD-041, PoC A 2026-12-08): renders
+	// .mxc/timoni/apps/web.yaml — a bundle fragment; fragments unify into one
+	// bundle via `timoni bundle vet -f .mxc/timoni/apps/*.yaml`. The module ref
+	// is a placeholder — swap to file://… for local module development.
+	timoni: {
+		web: mxc.#App & {
+			appName: "web"
+			timoni: {
+				module:  "oci://ghcr.io/epcim-modules/web"
+				version: "1.2.3"
+				values: {
+					replicas: 2
+					service:  port: 8080
+					message:  "resolved-by-mxc-compile"
 				}
 			}
 		}

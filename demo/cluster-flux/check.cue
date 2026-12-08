@@ -24,6 +24,7 @@ facet: schema.#ClusterFacet & {
 let _apps = adapters.flux.output.apps
 let _raw = _apps["metallb-demo/metallb-demo"]
 let _charted = _apps["default/whoami"]
+let _timoni = adapters.timoni.output.apps["web/web"]
 
 assert: {
 	// Facet projection matches the cluster values it is derived from.
@@ -71,4 +72,13 @@ assert: {
 		kind:       "Namespace"
 		metadata:   name: "metallb-demo"
 	}]
+
+	// The timoni plane (PoC A, 2026-12-08): one bundle fragment per bound app;
+	// the head owner (sole timoni app here) carries apiVersion + name.
+	timoniModule:    _timoni.manifests[0].bundle.instances.web.module.url & "oci://ghcr.io/epcim-modules/web"
+	timoniVersion:   _timoni.manifests[0].bundle.instances.web.module.version & "1.2.3"
+	timoniNamespace: _timoni.manifests[0].bundle.instances.web.namespace & "web"
+	timoniHead:      _timoni.manifests[0].bundle.apiVersion & "v1alpha1"
+	timoniHeadName:  _timoni.manifests[0].bundle.name & "cluster-flux-demo"
+	timoniFile:      _timoni.files[".mxc/timoni/apps/web.yaml"][0].bundle.instances.web.values.replicas & 2
 }

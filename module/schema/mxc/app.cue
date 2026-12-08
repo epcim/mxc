@@ -95,6 +95,34 @@ import (
 		installStage: *false | bool
 		...
 	}
+
+	// AD-028 engine block: timoni-specific parameters. Only the timoni plane
+	// reads this block (engine-owned coordinates, AD-042). PoC A (2026-12-08):
+	// `file://` module refs for local dev, `oci://` + version(+digest) for
+	// published modules — never floating refs.
+	timoni?: {
+		// The bundle instance name — the ownership key (transferable with
+		// --overwrite-ownership). Defaults to appName at projection.
+		name?: string
+
+		// Module ref: `oci://…` (published; pin version, digest optional) or
+		// `file://…` (local dev; version/digest ignored, 0.0.0-devel).
+		module?: string
+
+		// Module version pin. Ignored for `file://` refs.
+		version?: string
+
+		// Instance values, validated by the module's own CUE schema at
+		// `timoni bundle build` — a free second gate on MXC's resolved output.
+		// When overriding images emit the FULL repository+tag+digest triple:
+		// tag-only overrides silently pair with the module's stale static
+		// digest (PoC A P1, 2026-12-08).
+		values?: {[string]: _}
+
+		// Instance namespace. Defaults to appName at projection (v1).
+		namespace?: string
+		...
+	}
 }
 
 // #FluxKustomization is the policy half of a chart-less Flux deployment
