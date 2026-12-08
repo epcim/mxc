@@ -124,6 +124,15 @@ _sweep-overlays root="":
         # file, a wrong delete breaks a running export.
         test "$pid" = "$fish_pid"; and continue
         kill -0 $pid 2>/dev/null; and continue
+        # Dead pid AND older than 15 minutes. Pid liveness alone was not enough:
+        # a nested `just` may already be gone while the `cue` it spawned is still
+        # reading the package, and the sweep then removed a file that CUE had just
+        # listed:
+        #   import failed: stat .../zz_flux.60052.cue: no such file or directory
+        # A crashed render leaves the file for a quarter of an hour; a running one
+        # is never touched, whatever the process tree looks like.
+        set -l age_min (math (math (date +%s) - (stat -c %Y "$f" 2>/dev/null; or stat -f %m "$f")) / 60)
+        test "$age_min" -ge 15; or continue
         rm -f $f
     end
 
