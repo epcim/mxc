@@ -38,19 +38,25 @@ package local
 		...
 	}
 
-	flux: helmChart: {
-		namespace: kustomize.namespace
-		skipCRDs:  false
-		...
-	}
+	// One open `flux` block, not two `flux:` declarations: the engine block is
+	// the app contract's (`#App` adds keys this mixin never names), so a closed
+	// level here rejects them as "field not allowed".
+	flux: {
+		helmChart: {
+			namespace: kustomize.namespace
+			skipCRDs:  false
+			...
+		}
 
-	// Flux policy for every release in this cluster. Per-key override: an app
-	// that needs a shorter interval writes `flux: helmRelease: interval: "5m"`.
-	flux: helmRelease: {
-		interval: *"15m" | string
-		install: createNamespace: true
-		upgrade: cleanupOnFail: true
-		driftDetection: mode: *"enabled" | "warn" | "disabled"
+		// Flux policy for every release in this cluster. Per-key override: an app
+		// that needs a shorter interval writes `flux: helmRelease: interval: "5m"`.
+		helmRelease: {
+			interval: *"15m" | string
+			install: createNamespace: true
+			upgrade: cleanupOnFail: true
+			driftDetection: mode: *"enabled" | "warn" | "disabled"
+			...
+		}
 		...
 	}
 
