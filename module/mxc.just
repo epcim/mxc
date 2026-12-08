@@ -628,15 +628,21 @@ export *args="":
         if test "$plane" = flux; and test -d "$boot_dir"
             set -l boot_files (find "$boot_dir" -mindepth 2 -maxdepth 2 -type f -name '*.yaml' ! -name 'kustomization.yaml' 2>/dev/null | sort)
             if test (count $boot_files) -gt 0
+                # ONE temp per process, then one move. A shared ".tmp" name loses
+                # under --chunk --jobs N: two exports write the same path, the
+                # first mv wins and the second dies with
+                #   mv: cannot stat '.../kustomization.yaml.tmp': No such file
+                # The content is identical either way, so the last move wins.
+                set -l boot_tmp "$boot_dir/kustomization.yaml.tmp.$fish_pid"
                 begin
                     echo "apiVersion: kustomize.config.k8s.io/v1beta1"
                     echo "kind: Kustomization"
                     echo "resources:"
-                end > "$boot_dir/kustomization.yaml.tmp"
-                mv "$boot_dir/kustomization.yaml.tmp" "$boot_dir/kustomization.yaml"
-                for f in $boot_files
-                    printf '  - ./%s\n' (string replace "$boot_dir/" "" "$f") >> "$boot_dir/kustomization.yaml"
-                end
+                    for f in $boot_files
+                        printf '  - ./%s\n' (string replace "$boot_dir/" "" "$f")
+                    end
+                end > "$boot_tmp"
+                mv "$boot_tmp" "$boot_dir/kustomization.yaml"
             else
                 rm -f "$boot_dir/kustomization.yaml"
             end
@@ -668,10 +674,12 @@ export *args="":
                 for k in (find "$out_root" -mindepth 3 -maxdepth 3 -type f -name kustomization.yaml 2>/dev/null | LC_ALL=C sort)
                     echo "  - ./"(string replace "$out_root/" "" (path dirname "$k"))
                 end
-            end > "$out_root/kustomization.yaml.tmp"
+            end > "$out_root/kustomization.yaml.tmp.$fish_pid"
             # Atomic promote: with --jobs > 1 several exports rewrite this file, and a
-            # reader must never see a half-written aggregator.
-            mv "$out_root/kustomization.yaml.tmp" "$out_root/kustomization.yaml"
+            # reader must never see a half-written aggregator. The temp name carries
+            # the pid, otherwise concurrent writers collide on the same path and all
+            # but one fail with "mv: cannot stat ... .tmp".
+            mv "$out_root/kustomization.yaml.tmp.$fish_pid" "$out_root/kustomization.yaml"
         end
         if test -z "$APP"
             mkdir -p (path dirname "$stamp")
