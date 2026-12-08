@@ -196,33 +196,59 @@ kluctl-plane:
     fi
     echo "✓ Kluctl plane values reach the chart, nothing shadows them."
 
-# The render overlay (zz_<plane>.<pid>.cue) of a crashed run stays behind and
-# pollutes the next package load, so every render sweeps. The sweep must judge
-# an overlay stale by PID liveness: --chunk --jobs N renders in parallel, and an
-# age threshold deleted a live sibling overlay mid-run (the chunk had run longer
-# than a minute), killing it with `import failed: stat ...zz_flux.<pid>.cue`.
+# A render must never write into the package it renders. mxc::cue::render stages
+# a private copy and writes its overlay THERE, so the renders that
+# `mxc::export --chunk --jobs N` runs at once never see each other's file. The
+# in-tree overlay this replaces failed exactly here: the sibling that had listed
+# the directory a moment earlier died with
+#   import failed: stat .../zz_flux.<pid>.cue: no such file or directory
 [group('test')]
 [no-cd]
-overlays:
+render-stage:
     #!/usr/bin/env bash
     set -euo pipefail
-    cd {{ _module_dir }}
+    pkg=$(realpath {{ _module_dir }}/../demo/cluster-flux)
     tmp=$(mktemp -d)
-    trap 'rm -rf "$tmp"' EXIT
-    # Live owner: this shell, back-dated so an age rule would call it stale.
-    printf 'package mxc\n' > "$tmp/zz_flux.$$.cue"
-    touch -t 202001010000 "$tmp/zz_flux.$$.cue"
-    # Dead owner: a reaped child, so the pid no longer exists.
-    (exit 0) & dead=$!
-    wait "$dead" 2>/dev/null || true
-    printf 'package mxc\n' > "$tmp/zz_flux.$dead.cue"
-    # No pid in the name: unattributable, so nothing may be claimed about it.
-    printf 'package mxc\n' > "$tmp/zz_flux.cue"
-    just -q mxc::_sweep-overlays "$tmp"
-    test -f "$tmp/zz_flux.$$.cue" || { echo "live overlay swept: zz_flux.$$.cue" >&2; exit 1; }
-    test ! -e "$tmp/zz_flux.$dead.cue" || { echo "dead overlay survived: zz_flux.$dead.cue" >&2; exit 1; }
-    test -f "$tmp/zz_flux.cue" || { echo "unattributable overlay swept: zz_flux.cue" >&2; exit 1; }
-    echo "✓ Overlay sweep keeps live pids and removes dead ones."
+    trap 'kill ${watcher:-} 2>/dev/null || true; rm -rf "$tmp"' EXIT
+    # Six renders at once over ONE package directory, the shape of
+    # `mxc::export --chunk --jobs 6`. The fixture has two Flux apps, so the
+    # selectors repeat: the concurrency, not the app count, is what this gate
+    # tests.
+    sels=(infra/traefik infra/whoami infra/traefik infra/whoami infra/traefik infra/whoami)
+    keys=(kube-system/traefik default/whoami kube-system/traefik default/whoami kube-system/traefik default/whoami)
+    # Watch the package directory for the whole run. A staged render leaves it
+    # untouched, so any overlay visible here means a render wrote in-tree.
+    ( while [ ! -e "$tmp/stop" ]; do find "$pkg" -maxdepth 1 -name 'zz_*.cue'; sleep 0.02; done ) > "$tmp/seen" &
+    watcher=$!
+    pids=()
+    i=0
+    for sel in "${sels[@]}"; do
+        i=$((i + 1))
+        just -q mxc::cue::render --dest "$pkg" --plane flux --sel "$sel" \
+            --expr adapters.flux.output.apps --fmt json > "$tmp/$i.json" 2> "$tmp/$i.err" &
+        pids+=($!)
+    done
+    fails=0
+    for pid in "${pids[@]}"; do wait "$pid" || fails=$((fails + 1)); done
+    touch "$tmp/stop"
+    wait "$watcher" 2>/dev/null || true
+    watcher=
+    if [ "$fails" -ne 0 ]; then
+        echo "✗ $fails of ${#sels[@]} parallel renders failed:" >&2
+        cat "$tmp"/*.err >&2
+        exit 1
+    fi
+    # One app each, and no render printed an error of its own.
+    for n in $(seq 1 "${#sels[@]}"); do
+        jq -e 'length == 1' "$tmp/$n.json" >/dev/null || { echo "✗ render $n did not select one app: ${sels[$((n - 1))]}" >&2; exit 1; }
+        test "$(jq -r 'keys[0]' "$tmp/$n.json")" = "${keys[$((n - 1))]}" || { echo "✗ render $n returned the wrong app for ${sels[$((n - 1))]}" >&2; exit 1; }
+        test ! -s "$tmp/$n.err" || { echo "✗ render $n wrote to stderr:" >&2; cat "$tmp/$n.err" >&2; exit 1; }
+    done
+    # The package directory: no overlay during the run, none after it.
+    test ! -s "$tmp/seen" || { echo "✗ an overlay appeared in the package directory:" >&2; cat "$tmp/seen" >&2; exit 1; }
+    stray=$(find "$pkg" -maxdepth 1 -name 'zz_*.cue')
+    test -z "$stray" || { echo "✗ overlay left behind in the package directory: $stray" >&2; exit 1; }
+    echo "✓ Parallel renders stage the package; no overlay enters the cluster directory."
 
 # The alpha gate: the topology gate under its CI name
 [group('test')]
@@ -306,7 +332,7 @@ all *args="":
     just mxc::test::flux-chart; and \
     just mxc::test::app-contract; and \
     just mxc::test::kluctl-plane; and \
-    just mxc::test::overlays; and \
+    just mxc::test::render-stage; and \
     just mxc::test::alpha
 
     # Step 2: Validate Curated Docker Compose Schema

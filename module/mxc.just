@@ -98,44 +98,6 @@ _cluster-root *args="":
 # need it to locate the payload (.mxc/flux/apps/<ns>/<appName>), and the index
 # expression lives only in this module.
 #
-# Remove stale render overlays (zz_*.cue) from a cluster root. A crashed or
-# OOM-killed render leaves one behind; it imports an adapter into the cluster
-# package, so the next app-index query loads the whole adapter closure and can
-# die on memory.
-#
-# Staleness is PID LIVENESS, never age: the file is zz_<plane>.<pid>.cue and its
-# owner can run for minutes (mxc::export --chunk --jobs N renders several at
-# once), so an age threshold deletes a sibling render's LIVE overlay and the
-# run dies with `import failed: stat ...zz_flux.<pid>.cue: no such file or
-# directory`. Every caller sweeps through this one recipe, so the rule cannot
-# drift between the export and render paths.
-[private]
-[no-cd]
-_sweep-overlays root="":
-    #!/usr/bin/env fish
-    set -l ROOT "{{ root }}"
-    test -d "$ROOT"; or exit 0
-    for f in (find "$ROOT" -maxdepth 1 -type f -name 'zz_*.cue' 2>/dev/null)
-        # A name without the .<pid>. suffix proves nothing, so keep it.
-        # -f filters: no match yields an empty string, never the input.
-        set -l pid (string replace -rf '^zz_[^.]+\.([0-9]+)\.cue$' '$1' -- (path basename $f))
-        test -n "$pid"; or continue
-        # Alive (or this process): never delete. A recycled pid only leaks a
-        # file, a wrong delete breaks a running export.
-        test "$pid" = "$fish_pid"; and continue
-        kill -0 $pid 2>/dev/null; and continue
-        # Dead pid AND older than 15 minutes. Pid liveness alone was not enough:
-        # a nested `just` may already be gone while the `cue` it spawned is still
-        # reading the package, and the sweep then removed a file that CUE had just
-        # listed:
-        #   import failed: stat .../zz_flux.60052.cue: no such file or directory
-        # A crashed render leaves the file for a quarter of an hour; a running one
-        # is never touched, whatever the process tree looks like.
-        set -l age_min (math (math (date +%s) - (stat -c %Y "$f" 2>/dev/null; or stat -f %m "$f")) / 60)
-        test "$age_min" -ge 15; or continue
-        rm -f $f
-    end
-
 # Usage: just mxc::_app-ns <category> <appKey> [-d <cluster>]
 [group('mxc')]
 [no-cd]
@@ -171,7 +133,6 @@ _app-resolve sel="" *args="":
     set -q _flag_d; and set DEST $_flag_d
     set -l CLUSTER (just -q mxc::_resolve-cluster "$DEST"); or exit 1
     set -l ROOT (realpath "{{ GIT_ROOT }}/$CLUSTER")
-    just -q mxc::_sweep-overlays "$ROOT"
     set -l IDX (cue -C "$ROOT" export --out json -e '{{ APP_INDEX_EXPR }}'); or exit 1
     set -l NEEDLE (string lower -- (string replace -a '_' '-' -- "$SEL"))
     for mode in catkey key name
@@ -243,7 +204,6 @@ ls *args="":
     set -q _flag_d; and set DEST $_flag_d
     set -l CLUSTER (just -q mxc::_resolve-cluster "$DEST"); or exit 1
     set -l ROOT (realpath "{{ GIT_ROOT }}/$CLUSTER")
-    just -q mxc::_sweep-overlays "$ROOT"
     set -l NS 0
     set -q _flag_ns; and set NS 1
     cue -C "$ROOT" export --out json -e '[for c, apps in cluster.apps for k, a in apps {id: c + "/" + k, ns: (a & {kustomize: {namespace: string}}).kustomize.namespace}]' |
@@ -264,7 +224,6 @@ apps *args="":
     set -q _flag_filter; and set FILTER $_flag_filter
     set -l CLUSTER (just -q mxc::_resolve-cluster "$DEST"); or exit 1
     set -l ROOT (realpath "{{ GIT_ROOT }}/$CLUSTER")
-    just -q mxc::_sweep-overlays "$ROOT"
     set -l OUT "$ROOT/.mxc/flux/apps"
     set -l EXPORTED 0
     test -d "$OUT"; and set EXPORTED 1
@@ -292,11 +251,19 @@ apps *args="":
     end
 
 #
-# Usage: just mxc::export [app] [--adapters flux] [--chain '<cue list expr>'] [--pkg <import-path>] [-e/--expr <expr>] [--chunk] [-d/--dest <cluster>]
+# Usage: just mxc::export [app] [--adapters flux,kluctl] [--chain '<cue list expr>'] [--pkg <import-path>] [-e/--expr <expr>] [--chunk] [--jobs N] [-d/--dest <cluster>]
 # Examples:
-#   just mxc::export -d mxc-clusters/cluster-home                    # all apps, flux
-#   just mxc::export podinfo -d mxc/demo/cluster-flux                # one app, flux
-#   just mxc::export -e cluster.network -d mxc-clusters/cluster-home  # raw CUE expression
+#   just mxc::export -d <cluster> --adapters flux,kluctl --chunk --jobs 6  # standard fast form
+#   just mxc::export -d mxc-clusters/cluster-home                         # all apps, flux
+#   just mxc::export podinfo -d mxc/demo/cluster-flux                     # one app, flux
+#   just mxc::export -e cluster.network -d mxc-clusters/cluster-home       # raw CUE expression
+#
+# --chunk --jobs N renders N apps at once and is faster on a ~40-app model,
+# because each app is its own short `cue` process. Parallel renders are safe:
+# mxc::cue::render stages a private copy of the cluster package, so no two
+# processes ever share a directory. A plain render (no --chunk, one evaluation)
+# is the fallback when a single pass is preferred; both produce the same payload.
+# --jobs applies to --chunk only.
 [group('mxc')]
 [no-cd]
 export *args="":
@@ -310,6 +277,9 @@ export *args="":
     set -l CHUNK_JOB 6
     if set -q _flag_jobs
         set CHUNK_JOB $_flag_jobs
+        if not set -q _flag_chunk
+            echo "ℹ --jobs applies only to --chunk; ignored in the single-evaluation render." >&2
+        end
     end
 
     set -l DEST "{{ TARGET }}"
@@ -326,7 +296,6 @@ export *args="":
 
     set -l CLUSTER (just -q mxc::_resolve-cluster "$DEST"); or exit 1
     set -l ROOT (realpath "{{ GIT_ROOT }}/$CLUSTER")
-    just -q mxc::_sweep-overlays "$ROOT"
     # Repo-root-relative print path: out roots print without the workstation
     # prefix (no absolute home-directory paths in the status output).
     set -l repo_root (realpath "{{ GIT_ROOT }}")
