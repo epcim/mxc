@@ -1,0 +1,54 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: flux-system
+  namespace: flux-system
+spec:
+  interval: 1m
+  url: https://github.com/epcim/gitops-infra.git
+  ref:
+    branch: main
+---
+# Stage 1 of the Flux half: steady state. kluctl installed the core (CNI, CRDs,
+# Flux controllers) before this object could be reconciled; from here Flux reads
+# the same Git revision for everything else.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: flux-system
+  namespace: flux-system
+spec:
+  interval: 10m
+  path: ./mxc/demo/cluster-kluctl
+  prune: true
+  # A bootstrap path may have applied the same objects with kubectl, so Flux
+  # must be allowed to take their fields over on the next reconcile.
+  force: true
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age-key
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  dependsOn:
+    - name: flux-system-crds
+---
+# Stage 0: third-party CRDs the root payload needs. A custom resource and the
+# CRD that types it never travel in one Flux build — the whole build is
+# validated before any object is applied. prune is OFF: deleting a CRD deletes
+# every custom resource of that kind.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: flux-system-crds
+  namespace: flux-system
+spec:
+  interval: 1h
+  path: ./mxc/demo/cluster-kluctl/crds
+  prune: false
+  force: true
+  wait: true
+  sourceRef:
+    kind: GitRepository
+    name: flux-system

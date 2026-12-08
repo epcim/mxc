@@ -1,0 +1,6 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+# The stage Flux reconciles before the root Kustomization. This model vendors no
+# third-party CRDs, so the list is empty and the stage exists to show where a
+# CRD goes: never in the same Kustomization as a custom resource that needs it.
+kind: Kustomization
+resources: []

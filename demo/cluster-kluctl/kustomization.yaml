@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+# What Flux applies in this demo: its own sync manifests and nothing else. Every
+# app in the model is kluctl-owned, so listing a Flux payload here would give one
+# release two owners. A real cluster lists gotk-components.yaml (the core kluctl
+# installed) and .mxc/flux/apps alongside these.
+kind: Kustomization
+resources:
+  - gotk-sync.yaml
