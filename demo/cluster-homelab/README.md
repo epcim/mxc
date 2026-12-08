@@ -95,7 +95,7 @@ Once published, users omit `vendir.yml` entirely and reference the registry dire
 
 ```cue
 // cue.mod/module.cue
-module: "github.com/epcim/gitops-infra/mxc/examples/cluster-homelab"
+module: "github.com/epcim/gitops-infra/mxc/demo/cluster-homelab"
 language: {
 	version: "v0.9.0"
 }
@@ -123,15 +123,17 @@ All execution operations are managed via the platform-integrated `just` task run
 ### 1. Validate Schemas & Types
 Run full type checking, key constraint validation, and structural validation:
 ```bash
-just mxc::vet mxc/examples/cluster-homelab
+just mxc::cue::vet -d mxc/demo/cluster-homelab
 ```
 
-### 2. Compile & Export Flat Variables (`vars.yml`)
-Compile high-level CUE logical intents, project them through adapters, merge them with static platform specs (`vars-k8s.yml` and `vars-net.yml`), and export the output for Kluctl:
+### 2. Export the Kluctl project
+Compile the CUE model, project it through the adapters, merge the static
+platform specs (`vars-k8s.yml` and `vars-net.yml`), and write the generated
+Kluctl project under `.mxc/kluctl/`:
 ```bash
-just mxc::export mxc/examples/cluster-homelab
+just mxc::export -d mxc/demo/cluster-homelab
 ```
-This instantly generates a completely resolved, static `vars.yml` inside this folder, ready to be digested by Kluctl!
+That generated project is what `kluctl diff` and `kluctl deploy` read.
 
 ---
 
@@ -139,5 +141,5 @@ This instantly generates a completely resolved, static `vars.yml` inside this fo
 
 To preview exactly how Kluctl would compile and render the Kubernetes manifests (without connecting to or modifying a real cluster), you can run a dry-run:
 ```bash
-just mxc::diff mxc/examples/cluster-homelab --dry-run
+just mxc::kluctl::diff -d mxc/demo/cluster-homelab --dry-run
 ```

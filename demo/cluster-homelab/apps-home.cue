@@ -1,4 +1,4 @@
-// Schema: [apps.cue](../../module/schema/apps.cue#L4) -> schema.#AppCore
+// Schema: [app.cue](../../module/schema/mxc/app.cue) -> mxc.#App
 // cue-language-server: $schema=../../docs/generated-schema/mxc-cluster.schema.json
 // vim: set ts=2 sw=2 et :
 package mxc

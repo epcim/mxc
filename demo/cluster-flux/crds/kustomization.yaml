@@ -1,0 +1,13 @@
+# Stage 0 of the two-stage deployment: third-party CRDs the root payload needs.
+#
+# Empty on purpose. This demo's workloads (traefik, podinfo, whoami) declare no
+# custom resource, so nothing has to be installed before the root build. The
+# directory and the `flux-system-crds` Kustomization exist because the SHAPE is
+# what a real cluster has (mxc-clusters/home/crds): a CR and the CRD that types
+# it must never travel in the same Kustomization.
+#
+# `prune: false` on that stage is not a detail: pruning a CRD deletes every
+# custom resource of that kind.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: []

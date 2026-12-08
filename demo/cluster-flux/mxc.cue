@@ -36,6 +36,6 @@ cluster: mxc.#Cluster & {
 }
 
 // `cluster` above is the domain contract. Adapter bindings are lazy: see the
-// committed `bind.cue` example. Real cluster directories commit neither this
-// block nor an adapter import; `just mxc::_render` generates a temporary
-// `zz_<plane>.<pid>.cue` overlay and removes it after the export.
+// committed `bind.cue` example. A real cluster directory commits neither this
+// block nor an adapter import; `mxc::cue::render` writes the binding into a
+// staged copy of the package and evaluates it there.

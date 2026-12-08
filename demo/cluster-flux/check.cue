@@ -38,9 +38,11 @@ assert: {
 	chartedInterval: _charted.manifests[0].spec.interval & "15m"
 	chartedRepoShared: [for d in _charted.nsShared {d.kind}] & ["HelmRepository"]
 
-	// Chart-less app: the Flux Kustomization CR only.
+	// Chart-less app: the Flux Kustomization CR only. The path is the demo's own
+	// payload root, declared by the app's `flux.kustomization.path`; the adapter
+	// default would name the real cluster's `./mxc-clusters/<name>/` layout.
 	rawKinds: [for m in _raw.manifests {m.kind}] & ["Kustomization"]
-	rawPath: [for m in _raw.manifests if m.kind == "Kustomization" {m.spec.path}][0] & "./mxc-clusters/cluster-flux-demo/.mxc/flux/apps/metallb-demo/metallb-demo/manifests"
+	rawPath: [for m in _raw.manifests if m.kind == "Kustomization" {m.spec.path}][0] & "./mxc/demo/cluster-flux/.mxc/flux/apps/metallb-demo/metallb-demo/manifests"
 	rawTarget: [for m in _raw.manifests if m.kind == "Kustomization" {m.spec.targetNamespace}][0] & "metallb-demo"
 	rawPrune: [for m in _raw.manifests if m.kind == "Kustomization" {m.spec.prune}][0] & true
 

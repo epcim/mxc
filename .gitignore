@@ -12,6 +12,11 @@
 # Ignore compiled parameters
 **/vars.yml
 
+# Generated adapter payload of a demo cluster. A real cluster commits its .mxc
+# tree because Flux reads the committed files; a demo regenerates it with
+# `just mxc::export -d <demo>` and never ships it.
+demo/*/.mxc/
+
 .envrc.local
 /external/
 /mxc-library/

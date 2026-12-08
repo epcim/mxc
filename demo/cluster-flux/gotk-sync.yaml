@@ -16,7 +16,11 @@ metadata:
   namespace: flux-system
 spec:
   interval: 10m
-  path: ./mxc/examples/cluster-flux
+  # The generated payload, not this directory: the demo's own kustomization.yaml
+  # is the bootstrap entrypoint (`kubectl apply -k`), and Flux reads the plane's
+  # output (`.mxc/flux/apps/kustomization.yaml`, written by
+  # `just mxc::export -d mxc/demo/cluster-flux`).
+  path: ./mxc/demo/cluster-flux/.mxc/flux/apps
   prune: true
   sourceRef:
     kind: GitRepository
@@ -25,3 +29,26 @@ spec:
     provider: sops
     secretRef:
       name: sops-age-key
+  # Two stages, and only two. This root build holds the CRs the workloads
+  # declare; the CRDs that type them are installed by the stage below, in a
+  # separate Kustomization, because Flux server-side dry-run validates a whole
+  # build before applying any object — one build carrying a CR and its CRD fails
+  # with `no matches for kind` and applies nothing.
+  dependsOn:
+    - name: flux-system-crds
+---
+# Stage 0: third-party CRDs the root payload needs. prune is OFF: deleting a CRD
+# deletes every custom resource of that kind.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: flux-system-crds
+  namespace: flux-system
+spec:
+  interval: 1h
+  path: ./mxc/demo/cluster-flux/crds
+  prune: false
+  wait: true
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
