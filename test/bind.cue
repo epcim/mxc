@@ -6,10 +6,10 @@ import (
 	"github.com/epcim/mxc/schema/mxc"
 )
 
-// #Bind fixture: the lazy cluster entry point used by `just mxc::_render`.
-// A cluster package never imports an adapter; the recipe writes a temporary
-// overlay that instantiates exactly this shape. These values prove that the
-// binding compiles and that the selector filters before the per-app projection.
+// #Bind fixture: the lazy cluster entry point used by `just mxc::cue::render`.
+// A cluster package never imports an adapter; the render writes the binding into
+// a staged copy of the package. These values prove that the binding compiles and
+// that the selector filters before the per-app projection.
 bindCluster: mxc.#Cluster & {
 	clusterName: "bind-fixture"
 	environment: "test"
@@ -24,6 +24,10 @@ bindCluster: mxc.#Cluster & {
 	apps: demo: {
 		podinfo: mxc.#App & {
 			appName: "podinfo"
+			// AD-041: the plane is the block. The Flux projection renders an app
+			// iff the app declares `flux`, so this line is what puts the app on
+			// the Flux plane; the adapter defaults fill the policy.
+			flux: {}
 			image: {
 				repository: "ghcr.io/stefanprodan/podinfo"
 				tag:        "6.7.1"

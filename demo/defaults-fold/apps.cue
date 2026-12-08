@@ -11,6 +11,10 @@ cluster: apps: demo: {
 	// Takes the folded node defaults as-is.
 	plain: mxc.#App & {
 		appName: "plain"
+		// AD-041: the plane is the block — an app with no `flux` block is on no
+		// Flux plane and never renders. The empty block keeps the adapter
+		// policy defaults; a real cluster states them once in its `#FluxBase`.
+		flux: {}
 		kustomize: namespace: "demo"
 		image: {
 			repository: "ghcr.io/stefanprodan/podinfo"
@@ -23,6 +27,7 @@ cluster: apps: demo: {
 	// app does not declare keeps the node value; maps merge key by key.
 	extended: mxc.#App & {
 		appName: "extended"
+		flux: {}
 		kustomize: namespace: "demo"
 		image: {
 			repository: "ghcr.io/stefanprodan/podinfo"

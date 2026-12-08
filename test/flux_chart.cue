@@ -50,6 +50,10 @@ fluxChartCluster: mxc.#Cluster & {
 		listed: mxc.#App & {
 			appName:      "listed"
 			valuesSchema: ["#app-template", "extra"]
+			// AD-041: an app enters the Flux projection iff it declares a `flux`
+			// block. The app-template chart is synthesized, so the block holds
+			// policy only.
+			flux: {}
 			image: {
 				repository: "ghcr.io/example/listed"
 				tag:        "2.0.0"

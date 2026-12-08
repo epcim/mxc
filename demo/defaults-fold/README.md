@@ -27,7 +27,7 @@ wins over the root; a key that only the root declares is kept.
 ## What to look at
 
 ```bash
-cd mxc/examples/defaults-fold
+cd mxc/demo/defaults-fold
 
 cue export . -e adapters.flux.defaults --out yaml   # the folded node defaults
 cue export . -e adapters.flux.output.apps --out yaml # the projected apps
@@ -48,11 +48,11 @@ Expected fold:
 export. Simple, one command, but expensive: a comprehension-derived block
 unified into a typed schema is re-walked for every consumer.
 
-**Baked (`--chain`)** — `_render` folds the chain in a SEPARATE cue process and
+**Baked (`--chain`)** — `mxc::cue::render` folds the chain in a SEPARATE cue process and
 injects the result as concrete data. Use this for real clusters:
 
 ```bash
-just mxc::flux-export -d mxc-clusters/<cluster> --chain '[rootDefaults, siteDefaults]'
+just mxc::export -d mxc-clusters/<cluster> --adapters flux --chain '[rootDefaults, siteDefaults]'
 ```
 
 The expression lists the ancestors, root first; the cluster's own `defaults`
@@ -72,7 +72,7 @@ pre-R2 export cost (measured: no change on `cluster-flux` and `cluster-home`).
 ## Validation
 
 ```bash
-just mxc::test-defaults-fold
+just mxc::test::defaults-fold
 ```
 
 The recipe vets this example, asserts the folded values, and asserts the
