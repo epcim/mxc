@@ -235,18 +235,23 @@ apply-bootstrap *args="":
     echo "▶ kubectl apply --server-side --force-conflicts -f $file"
     kubectl apply --server-side --force-conflicts -f "$file"
 
-# Reconcile the Flux core after a push: Git source, bootstrap stage, root stage.
+# Reconcile the Flux core after a push: Git source first, then every stage.
 # Usage: just mxc::flux::reconcile            (from the cluster directory)
 #
 # One annotation per object, which is what `flux reconcile` does under the hood.
-# The root stage dependsOn the bootstrap one, so reconciling the source first is
-# enough for the chain to follow on its own.
+# The source goes first, so each stage below pulls the new revision instead of
+# re-applying the one it already holds.
+#
+# No stage list here. The stages are whatever the cluster has (`flux-system`,
+# `flux-system-crds`), so a stage that is added, renamed or removed changes the
+# loop, not this recipe. A hardcoded name went stale exactly once — the removed
+# `flux-system-bootstrap` stage made this recipe fail with
+#   Error from server (NotFound): kustomizations ... "flux-system-bootstrap" not found
 [group('flux')]
 [no-cd]
 reconcile:
     kubectl -n flux-system annotate gitrepository/flux-system reconcile.fluxcd.io/requestedAt="$(date -u +%Y-%m-%dT%H:%M:%SZ)" --overwrite
-    kubectl -n flux-system annotate kustomization/flux-system-bootstrap reconcile.fluxcd.io/requestedAt="$(date -u +%Y-%m-%dT%H:%M:%SZ)" --overwrite
-    kubectl -n flux-system annotate kustomization/flux-system reconcile.fluxcd.io/requestedAt="$(date -u +%Y-%m-%dT%H:%M:%SZ)" --overwrite
+    kubectl -n flux-system get kustomizations -o name | xargs -I{} kubectl -n flux-system annotate {} reconcile.fluxcd.io/requestedAt="$(date -u +%Y-%m-%dT%H:%M:%SZ)" --overwrite
 
 # Reconcile one object, when a single resource is stuck.
 # Usage: just mxc::flux::reconcile-object helmrelease/traefik zone-service
