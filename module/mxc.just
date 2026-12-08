@@ -253,7 +253,8 @@ apps *args="":
 #
 # Usage: just mxc::export [app] [--adapters flux,kluctl] [--chain '<cue list expr>'] [--pkg <import-path>] [-e/--expr <expr>] [--chunk] [--jobs N] [-d/--dest <cluster>]
 # Examples:
-#   just mxc::export -d <cluster> --adapters flux,kluctl --chunk --jobs 6  # standard fast form
+#   just mxc::export -d <cluster> --adapters flux,kluctl   # standard form, one cue process
+#   just mxc::export -d <cluster> --chunk --jobs 6          # only for an oversized model
 #   just mxc::export -d mxc-clusters/cluster-home                         # all apps, flux
 #   just mxc::export podinfo -d mxc/demo/cluster-flux                     # one app, flux
 #   just mxc::export -e cluster.network -d mxc-clusters/cluster-home       # raw CUE expression
@@ -270,10 +271,11 @@ export *args="":
     #!/usr/bin/env fish
     set -l raw (string split -n ' ' -- "{{ args }}")
     argparse --ignore-unknown 'd/dest=' 'a/adapters=+' 'c/chain=' 'P/pkg=' 'e/expr=' 'C/chunk' 'j/jobs=' 'force' -- $raw; or exit 1
-    # Chunked export width. Each app is a separate `cue` process (~6 s of package
-    # load), so the wall time is dominated by startup, not by the app itself:
-    # 41 apps serial ≈ 4 min, at 6 in parallel ≈ 45 s. 6 keeps the memory of a
-    # bounded run (AD-033) while still using a modern workstation.
+    # Chunked export width, used ONLY with --chunk. Each app is a separate `cue`
+    # process (~6 s of package load), so chunking pays that startup per app: on this
+    # 41-app model the single-process render (no --chunk) is FASTER, measured
+    # 2026-12-08. Chunking exists for a model whose single evaluation does not fit
+    # the machine (AD-033). The default width stays 6 for that case.
     set -l CHUNK_JOB 6
     if set -q _flag_jobs
         set CHUNK_JOB $_flag_jobs
