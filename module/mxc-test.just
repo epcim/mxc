@@ -83,6 +83,8 @@ defaults-fold:
     #!/usr/bin/env bash
     set -euo pipefail
     cd {{ _module_dir }}/../demo/defaults-fold
+    # The vendored copy is not committed; create it when it is missing.
+    test -d cue.mod/pkg/github.com/epcim/mxc || vendir sync >/dev/null
     cue vet -c=false ./...
     # Root fills the keys the site and the cluster do not declare; site and
     # cluster win over the root per key.
@@ -404,7 +406,7 @@ all *args="":
     just mxc::test::kluctl-plane; and \
     just mxc::test::kluctl-demo; and \
     just mxc::test::render-stage; and \
-    just mxc::test::alpha
+    just mxc::test::alpha; or exit 1
 
     # Step 2: Validate Curated Docker Compose Schema
     echo ""
