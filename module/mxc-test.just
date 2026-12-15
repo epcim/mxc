@@ -18,6 +18,27 @@ TARGET := env('MXC_TARGET', '')
 [private]
 _module_dir := if path_exists(source_dir() + "/module/cue.mod") == "true" { source_dir() + "/module" } else if path_exists(source_dir() + "/schema") == "true" { source_dir() } else { MXC_DIR + "/module" }
 
+# Demo modules carry an untracked cue.mod/pkg copy (gitignored), so a fresh
+# clone or `git clean -xdf` has none and the gate dies with
+# "cannot find module providing package github.com/epcim/mxc/adapters/...".
+# vendir.yml sources the local module/, so recreating it needs no network.
+# Every gate that compiles a demo calls this first; mxc/test/ needs no guard,
+# its cue.mod/pkg/github.com/epcim/mxc is a tracked symlink to module/.
+[private]
+[no-cd]
+_ensure-vendor dir:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    d="{{ dir }}"
+    # Relative arguments are GIT_ROOT-relative (as the gates pass them); the
+    # recipe's own cwd is the module dir, so never resolve against it.
+    case "$d" in /*) ;; *) d="{{ GIT_ROOT }}/$d" ;; esac
+    test -d "$d/cue.mod/pkg/github.com/epcim/mxc" && exit 0
+    # vendir.yml sources the local module/, so this needs no network. A demo
+    # without one cannot be repaired silently; say so instead of guessing.
+    test -f "$d/vendir.yml" || { echo "✗ no vendir.yml in $d, cannot vendor its copy" >&2; exit 1; }
+    (cd "$d" && vendir sync >/dev/null)
+
 # Run the core schema and bind fixture validations (CI checks)
 [group('test')]
 [no-cd]
@@ -53,6 +74,7 @@ index:
     set -euo pipefail
     demo=mxc/demo/cluster-pkgflat
     cd {{ GIT_ROOT }}
+    just -q mxc::test::_ensure-vendor "$demo"
 
     out=$(just -q mxc::apps -d "$demo")
     header=$(head -1 <<<"$out")
@@ -82,9 +104,9 @@ index:
 defaults-fold:
     #!/usr/bin/env bash
     set -euo pipefail
-    cd {{ _module_dir }}/../demo/defaults-fold
-    # The vendored copy is not committed; create it when it is missing.
-    test -d cue.mod/pkg/github.com/epcim/mxc || vendir sync >/dev/null
+    d="{{ _module_dir }}/../demo/defaults-fold"
+    just -q mxc::test::_ensure-vendor "$d"
+    cd "$d"
     cue vet -c=false ./...
     # Root fills the keys the site and the cluster do not declare; site and
     # cluster win over the root per key.
@@ -107,9 +129,9 @@ defaults-fold:
 chart-boilerplate:
     #!/usr/bin/env bash
     set -euo pipefail
-    cd {{ _module_dir }}/../demo/chart-boilerplate
-    # The vendored copy is not committed; create it when it is missing.
-    test -d cue.mod/pkg/github.com/epcim/mxc || vendir sync >/dev/null
+    d="{{ _module_dir }}/../demo/chart-boilerplate"
+    just -q mxc::test::_ensure-vendor "$d"
+    cd "$d"
     # The gate is cue vet. check.cue binds every expected value to the value the
     # Flux adapter rendered, so this also proves the boilerplate reaches the
     # HelmRelease and that the app override wins.
@@ -220,6 +242,7 @@ kluctl-demo:
     set -euo pipefail
     cd {{ GIT_ROOT }}
     demo=mxc/demo/cluster-kluctl
+    just -q mxc::test::_ensure-vendor "$demo"
     # Two levels under the mxc checkout, the same depth as demo/<name>: the
     # committed cue.mod symlink to module/ is relative and would miss otherwise.
     # Per process: two suites running at once must not delete each other's copy.
@@ -337,10 +360,7 @@ pkgsplit:
     set -euo pipefail
     cd {{ _module_dir }}/../demo
     for d in cluster-pkgsplit cluster-pkgflat; do
-        # The vendored copy is not committed; create it when it is missing.
-        if [ ! -d "$d/cue.mod/pkg/github.com/epcim/mxc" ]; then
-            (cd "$d" && vendir sync >/dev/null)
-        fi
+        just -q mxc::test::_ensure-vendor "{{ _module_dir }}/../demo/$d"
         (cd "$d" && cue vet ./... -c=false)
     done
     # Package boundaries must not change the result.
@@ -467,6 +487,7 @@ all *args="":
     end
     echo "  ✓ Validating cluster: $DEST"
     if string match -q 'demo/*' -- "$DEST"
+        just -q mxc::test::_ensure-vendor "{{ _module_dir }}/../$DEST"; or exit 1
         pushd "{{ _module_dir }}/../$DEST"
         and cue vet ./... -c=false
         and popd
