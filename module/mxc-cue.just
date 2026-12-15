@@ -120,7 +120,7 @@ render *args="":
         end
     end
     if test $LEGACY -eq 1
-        cue -C "$ROOT" $MODE -e "$EXPR" --out "$FMT"
+        env -C "$ROOT" cue $MODE -e "$EXPR" --out "$FMT"
         return $status
     end
 
@@ -208,7 +208,7 @@ render *args="":
         printf 'package %s\n\nimport (\n\t"list"\n\t_schema "github.com/epcim/mxc/schema"\n)\n\nmxcBakedDefaults: (_schema.#FoldDefaults & {\n\t"chain":       list.Concat([%s, [cluster.defaults]])\n\t"appendPaths": _schema.#DefaultsListAppend\n}).out\n' "$PKG" "$CHAIN" > "$CHAIN_EXPR"
         # string collect keeps the multi-line CUE output as ONE value: fish
         # splits command substitution on newlines otherwise.
-        set -l baked (cue -C "$STAGE" export -e 'mxcBakedDefaults' --out cue 2>/dev/null | string collect)
+        set -l baked (env -C "$STAGE" cue export -e 'mxcBakedDefaults' --out cue 2>/dev/null | string collect)
         set -l bake_rc $pipestatus[1]
         rm -f "$CHAIN_EXPR"
         if test $bake_rc -ne 0; or test -z "$baked"
@@ -252,7 +252,7 @@ render *args="":
     # Rewrite the caller's expression onto that private field: `adapters.x` ->
     # `_zz<pid>.x`.
     set -l EXPR_LOCAL (string replace 'adapters.' "$RID." -- $EXPR)
-    cue -C "$STAGE" $MODE -e "$EXPR_LOCAL" --out "$FMT"
+    env -C "$STAGE" cue $MODE -e "$EXPR_LOCAL" --out "$FMT"
     set -l RC $status
     rm -rf "$STAGE"
     return $RC

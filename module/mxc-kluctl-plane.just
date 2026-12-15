@@ -61,11 +61,11 @@ _export *args="":
         'let _kluctl = kluctl' \
         'let _cluster = cluster' \
         'adapters: (_kluctl.#Bind & {cluster: _cluster}).adapters' > $ov
-    cue -C "$ROOT" export -e 'adapters.kluctl.output' --out yaml > $OUT/vars.yml.new 2> $OUT/vars.yml.err
+    env -C "$ROOT" cue export -e 'adapters.kluctl.output' --out yaml > $OUT/vars.yml.new 2> $OUT/vars.yml.err
     set -l st $status
     set -l idxjson (mktemp)
     if test $st -eq 0
-        cue -C "$ROOT" export -e 'adapters.kluctl.output' --out json > $idxjson 2>> $OUT/vars.yml.err
+        env -C "$ROOT" cue export -e 'adapters.kluctl.output' --out json > $idxjson 2>> $OUT/vars.yml.err
     end
     rm -f $ov
     if test $st -ne 0; or not test -s $OUT/vars.yml.new
@@ -89,7 +89,7 @@ _export *args="":
     end
 
     # --- deployment.yml + .kluctl.yml from the app index ---
-    set -l IDX (cue -C "$ROOT" export --out json -e '{{ APP_INDEX_EXPR }}')
+    set -l IDX (env -C "$ROOT" cue export --out json -e '{{ APP_INDEX_EXPR }}')
     or begin
         echo "✗ app index render failed for $CLUSTER" >&2
         exit 1

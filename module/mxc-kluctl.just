@@ -50,7 +50,7 @@ _export dest=TARGET expr="mxc_vars" *args="":
     set -l final_out "{{ BUILD_DIR }}/$DEST/vars.yml"
     set -l target_out "$DEST/vars.yml"
 
-    if not cue -C $DEST export -e "$EXPR" --out yaml > $tmp_out
+    if not env -C $DEST cue export -e "$EXPR" --out yaml > $tmp_out
         rm -f $tmp_out
         echo "✗ CUE export failed for $DEST (expression: $EXPR). Aborting." >&2
         exit 1
@@ -177,7 +177,7 @@ build *args="":
         set -l app $all_tags[1]
         set -l adp (env APP="$app" yq -o=json '.apps[strenv(APP)].adapter' "$dest/vars.yml" | jq -r 'if type == "array" then .[0] else . end')
         # Previous lookup re-evaluated CUE after vars.yml had been exported:
-        # set -l adp (cue -C $dest export -e "adapters.catalog.apps.\"$app\".adapter" --out json 2>/dev/null | yq '. | if type == "array" then .[0] else . end' 2>/dev/null)
+        # set -l adp (env -C $dest cue export -e "adapters.catalog.apps.\"$app\".adapter" --out json 2>/dev/null | yq '. | if type == "array" then .[0] else . end' 2>/dev/null)
         switch "$adp"
             case kustomize
                 just -q mxc::build-kustomize $app $dest
@@ -282,7 +282,7 @@ diff *args="":
         set -l app $all_tags[1]
         set -l adp (env APP="$app" yq -o=json '.apps[strenv(APP)].adapter' "$dest/vars.yml" | jq -r 'if type == "array" then .[0] else . end')
         # Previous lookup re-evaluated CUE on every diff:
-        # set -l adp (cue -C $dest export -e "adapters.catalog.apps.\"$app\".adapter" --out json 2>/dev/null | yq '. | if type == "array" then .[0] else . end' 2>/dev/null)
+        # set -l adp (env -C $dest cue export -e "adapters.catalog.apps.\"$app\".adapter" --out json 2>/dev/null | yq '. | if type == "array" then .[0] else . end' 2>/dev/null)
         switch "$adp"
             case kustomize
                 just -q mxc::diff-kustomize $app $dest
@@ -414,7 +414,7 @@ _run-dispatch refresh="true" *args="":
         set -l app $all_tags[1]
         set -l adp (env APP="$app" yq -o=json '.apps[strenv(APP)].adapter' "$dest/vars.yml" | jq -r 'if type == "array" then .[0] else . end')
         # Previous lookup re-evaluated CUE on every apply:
-        # set -l adp (cue -C $dest export -e "adapters.catalog.apps.\"$app\".adapter" --out json 2>/dev/null | yq '. | if type == "array" then .[0] else . end' 2>/dev/null)
+        # set -l adp (env -C $dest cue export -e "adapters.catalog.apps.\"$app\".adapter" --out json 2>/dev/null | yq '. | if type == "array" then .[0] else . end' 2>/dev/null)
         switch "$adp"
             case kustomize
                 just -q mxc::run-kustomize $app $dest

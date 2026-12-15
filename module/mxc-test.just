@@ -66,7 +66,7 @@ index:
     # payload lands, so it must be concrete too. This assertion is deliberately
     # self-contained (its own expression, not the recipe's variable): a test
     # that reuses the implementation cannot catch a broken implementation.
-    cue -C "$demo" export --out json -e '[
+    env -C "$demo" cue export --out json -e '[
         for catKey, catApps in cluster.apps
         for _appKey, a in catApps {
             category: catKey
@@ -226,7 +226,7 @@ kluctl-demo:
     out=mxc/.build/kluctl-demo.$$
     trap 'rm -rf "$out"' EXIT
     # The model compiles with the committed example binding (bind.cue).
-    cue -C "$demo" vet ./... -c=false
+    env -C "$demo" cue vet ./... -c=false
     mkdir -p "$out"
     cp -a "$demo"/. "$out"/
     # A project left by an earlier manual export would hide a broken export.
@@ -344,12 +344,12 @@ pkgsplit:
         (cd "$d" && cue vet ./... -c=false)
     done
     # Package boundaries must not change the result.
-    diff <(cue -C cluster-pkgsplit export . -e adapters.flux.output.apps --out json | jq -S .) \
-         <(cue -C cluster-pkgflat export . -e adapters.flux.output.apps --out json | jq -S .) >/dev/null
+    diff <(env -C cluster-pkgsplit cue export . -e adapters.flux.output.apps --out json | jq -S .) \
+         <(env -C cluster-pkgflat cue export . -e adapters.flux.output.apps --out json | jq -S .) >/dev/null
     # A category package compiles alone and carries only its own app.
-    test "$(cue -C cluster-pkgsplit export ./apps/cicd -e 'len(apps)' --out json)" = "1"
+    test "$(env -C cluster-pkgsplit cue export ./apps/cicd -e 'len(apps)' --out json)" = "1"
     # Node data resolves the domain through the location package.
-    test "$(cue -C cluster-pkgsplit export ./nodedata -e data.network.domain --out json)" = '"homelab.lan"'
+    test "$(env -C cluster-pkgsplit cue export ./nodedata -e data.network.domain --out json)" = '"homelab.lan"'
     echo "✓ Package-split layout validated (identical Flux output, category-scoped compile)."
 
 # Validate the AD-035 Flux chart defaults and kustomize images.

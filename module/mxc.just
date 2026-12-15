@@ -111,7 +111,7 @@ _app-ns category="" key="" *args="":
     set -l DEST "{{ TARGET }}"
     set -q _flag_d; and set DEST $_flag_d
     set -l CLUSTER (just -q mxc::_resolve-cluster "$DEST"); or exit 1
-    cue -C (realpath "{{ GIT_ROOT }}/$CLUSTER") export --out json -e '{{ APP_INDEX_EXPR }}' |
+    env -C (realpath "{{ GIT_ROOT }}/$CLUSTER") cue export --out json -e '{{ APP_INDEX_EXPR }}' |
         jq -r --arg c "{{ category }}" --arg k "{{ key }}" '.[] | select(.category == $c and .appKey == $k) | .namespace'
 
 # Usage: just mxc::_app-resolve <selector> [-d <cluster>]
@@ -133,7 +133,7 @@ _app-resolve sel="" *args="":
     set -q _flag_d; and set DEST $_flag_d
     set -l CLUSTER (just -q mxc::_resolve-cluster "$DEST"); or exit 1
     set -l ROOT (realpath "{{ GIT_ROOT }}/$CLUSTER")
-    set -l IDX (cue -C "$ROOT" export --out json -e '{{ APP_INDEX_EXPR }}'); or exit 1
+    set -l IDX (env -C "$ROOT" cue export --out json -e '{{ APP_INDEX_EXPR }}'); or exit 1
     set -l NEEDLE (string lower -- (string replace -a '_' '-' -- "$SEL"))
     for mode in catkey key name
         set -l hits (echo $IDX | jq -r --arg s "$NEEDLE" --arg m "$mode" '
@@ -206,7 +206,7 @@ ls *args="":
     set -l ROOT (realpath "{{ GIT_ROOT }}/$CLUSTER")
     set -l NS 0
     set -q _flag_ns; and set NS 1
-    cue -C "$ROOT" export --out json -e '[for c, apps in cluster.apps for k, a in apps {id: c + "/" + k, ns: (a & {kustomize: {namespace: string}}).kustomize.namespace}]' |
+    env -C "$ROOT" cue export --out json -e '[for c, apps in cluster.apps for k, a in apps {id: c + "/" + k, ns: (a & {kustomize: {namespace: string}}).kustomize.namespace}]' |
         jq -r --arg c "$CAT" --argjson n "$NS" '.[] | select($c == "" or (.id | startswith($c + "/"))) | if $n == 1 then "\(.id)  \(.ns)" else .id end'
 
 
@@ -231,7 +231,7 @@ apps *args="":
     for d in "$OUT"/*/*/
         test -d "$d"; and set -a FLUX_DIRS (string join / -- (path basename (path dirname $d)) (path basename $d))
     end
-    cue -C "$ROOT" export --out json -e '{{ APP_INDEX_EXPR }}' | jq -r '.[] | [.category + "/" + .appKey, .namespace, .appName] | @tsv' |
+    env -C "$ROOT" cue export --out json -e '{{ APP_INDEX_EXPR }}' | jq -r '.[] | [.category + "/" + .appKey, .namespace, .appName] | @tsv' |
         while read -l row
             set -l f (string split \t -- "$row")
             set -l flux "-"
@@ -312,7 +312,7 @@ export *args="":
 
     # Raw CUE expression escape hatch (covers the old flux-cue-export path).
     if set -q _flag_e
-        cue -C "$ROOT" export -e "$_flag_e" --out yaml
+        env -C "$ROOT" cue export -e "$_flag_e" --out yaml
         exit $status
     end
 
@@ -356,7 +356,7 @@ export *args="":
     # categories/<name> group. A name that also resolves as an app selector
     # keeps the app meaning; this only fires for a bare category.
     if test -n "$APP"; and test (count (string split / -- "$APP")) -eq 1
-        set -l cat_hits (cue -C "$ROOT" export --out json -e '{{ APP_INDEX_EXPR }}' 2>/dev/null |
+        set -l cat_hits (env -C "$ROOT" cue export --out json -e '{{ APP_INDEX_EXPR }}' 2>/dev/null |
             jq -r --arg c (string lower -- "$APP") '.[] | select((.category|ascii_downcase) == $c) | "\(.category)/\(.appKey)"')
         if test (count $cat_hits) -gt 0; and test (count (just -q mxc::_app-resolve "$APP" -d "$CLUSTER" 2>/dev/null)) -eq 0
             echo "▶ Category '$APP': "(count $cat_hits)" app instance(s)"
@@ -388,7 +388,7 @@ export *args="":
     # List the available apps for the fail-closed selector errors.
     function _available --argument-names list_root
         echo "  Available apps:" >&2
-        printf '%s\n' (cue -C "$list_root" export --out json -e '{{ APP_INDEX_EXPR }}' | jq -r '.[] | "  - \(.category)/\(.appKey) (\(.appName), ns=\(.namespace))"') >&2
+        printf '%s\n' (env -C "$list_root" cue export --out json -e '{{ APP_INDEX_EXPR }}' | jq -r '.[] | "  - \(.category)/\(.appKey) (\(.appName), ns=\(.namespace))"') >&2
     end
 
     # An app can exist in the cluster model and still have no output in the
@@ -441,7 +441,7 @@ export *args="":
         # selector correctly rejects them — the monolith render skips them
         # by the projection gate, so the chunk path must too.
         if test "$plane" = flux; and test -z "$APP"; and set -q _flag_chunk
-            set -l chunk_apps (cue -C "$ROOT" export --out json -e '{{ APP_INDEX_EXPR }}' | jq -r '[.[] | select(.flux == true) | "\(.category)/\(.appKey)"] | sort | .[]')
+            set -l chunk_apps (env -C "$ROOT" cue export --out json -e '{{ APP_INDEX_EXPR }}' | jq -r '[.[] | select(.flux == true) | "\(.category)/\(.appKey)"] | sort | .[]')
             echo "  Exporting "(count $chunk_apps)" apps, $CHUNK_JOB at a time"
             printf '%s\n' $chunk_apps | xargs -P "$CHUNK_JOB" -I APP \
                 just -q mxc::export APP --adapters flux -d "$CLUSTER" $chain_args; or exit 1
@@ -462,7 +462,7 @@ export *args="":
             set -l rf (string split '|' -- "$resolved")
             set sel_key "$rf[1]/$rf[2]"
             set sel_name "$rf[3]"
-            set -l index_json (cue -C "$ROOT" export --out json -e '{{ APP_INDEX_EXPR }}' 2>/dev/null)
+            set -l index_json (env -C "$ROOT" cue export --out json -e '{{ APP_INDEX_EXPR }}' 2>/dev/null)
             set -l probe (echo "$index_json" |
                 jq -r --arg k "$sel_key" '.[] | select("\(.category)/\(.appKey)" == $k) | "\(.flux) \(.kluctl)"')
             set -l wants "unknown"
@@ -561,7 +561,7 @@ export *args="":
         mkdir -p "$out_root"
         # Status lines print the MODEL selector (category/appKey) — the
         # form mxc::flux::diff/apply take. One lookup list per run.
-        set -l SEL_OF (cue -C "$ROOT" export --out json -e '{{ APP_INDEX_EXPR }}' 2>/dev/null |
+        set -l SEL_OF (env -C "$ROOT" cue export --out json -e '{{ APP_INDEX_EXPR }}' 2>/dev/null |
             jq -r '.[] | .namespace + "/" + .appName + " " + .category + "/" + .appKey')
         set -l no_files 0
         for app in $app_keys
