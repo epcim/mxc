@@ -52,9 +52,9 @@ The three index queries ask the same question three times (bottleneck 2).
 
 | Path | Processes | Peak memory | Wall time (37–41 apps) | Optimises |
 |---|---|---|---|---|
-| default (`mxc::export`, no `--chunk`) | 1 | whole app map + the whole JSON string | ~24 s (M) | wall time |
+| default (`mxc::export`, no `--chunk`) | 1 | whole app map — **7.25 GiB at 37 apps** (M, 2026-12-14) | ~24 s (M) | wall time |
 | `--chunk` (`--jobs 1`) | 1 per app, serial | one app | 1–3 min (M) | peak memory (AD-033) |
-| `--chunk --jobs 6` (default width) | up to 6 | 6 × one app | ~45 s (E) | wall time at bounded memory |
+| `--chunk --jobs 6` (default width) | up to 6 | 6 × one app — **3.36 GiB, 209 s** (M, 2026-12-14) | ~45 s (E, faster hosts) | wall time at bounded memory |
 | `--chunk --jobs N` | up to N | N × one app | ≈ per-child total × apps / N while the run is load-bound (E) | wall time at the memory you accept |
 
 Notes:
@@ -66,6 +66,17 @@ Notes:
 - The source-stamp cache does not apply to `--chunk`. A chunked run always executes.
 - No path is memory-free. The single-process path holds every app at once; AD-029
   showed that one eager binding of the adapter at top level cost ~900 MB on 30 apps.
+- **Measured peak, 2026-12-14 (8 GB host, 37 apps, model `mxc-clusters/home`):** default
+  path **7.25 GiB** and OOM-killed; `--chunk --jobs 6` **3.36 GiB**, exit 0, 209 s. So the
+  single-process path costs ≈**195 MiB per app** — at 100 apps it needs ≈19 GiB, which no
+  8 GB host has. `--jobs` is the knob: peak ≈ jobs × ~560 MiB.
+- **GC cannot bound it.** `GOMEMLIMIT=3GiB` still reached 5.6 GiB and was still rising;
+  `GOGC=25` changed the peak by 3 MiB. The memory is live data (the app map), not
+  collectable garbage, so a soft limit only slows the climb.
+- **The cost is the `apps` map, not serialisation.** Peak for `--expr adapters.flux.output`
+  and for `--expr adapters.flux.output.apps` differed by 7 MiB (0.1%): namespaces,
+  kustomizations and shared HelmRepos are negligible. The rendered payload on disk is 516 KiB,
+  i.e. ≈14 000× smaller than the peak — the value graph, not the JSON string, is the cost.
 
 ## 3. Serialization hazards
 
