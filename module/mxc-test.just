@@ -303,6 +303,7 @@ render-stage:
     #!/usr/bin/env bash
     set -euo pipefail
     pkg=$(realpath {{ _module_dir }}/../demo/cluster-flux)
+    just -q mxc::test::_ensure-vendor "$pkg"
     tmp=$(mktemp -d)
     trap 'kill ${watcher:-} 2>/dev/null || true; rm -rf "$tmp"' EXIT
     # Six renders at once over ONE package directory, the shape of
