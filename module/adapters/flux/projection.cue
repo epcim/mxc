@@ -384,6 +384,10 @@ import (
 		apiVersion: "kustomize.config.k8s.io/v1beta1"
 		kind:       "Kustomization"
 		namespace:  _ns
+
+
+
+
 		if len(_payloadResourcesList) > 0 {resources: _payloadResourcesList}
 		if len(_allPatches) > 0 {
 			patches: [for p in _allPatches {
@@ -407,6 +411,11 @@ import (
 		render:        _fluxApp
 		appName:       S.spec.appName
 		namespace:     _ns
+		// Namespace labels this app contributes to the once-per-namespace
+		// `namespaces.yaml` (stage 2 collects them from every app in the same
+		// namespace). Adapter metadata only — it never enters a payload
+		// document.
+		nsLabels: (S.spec & {namespaceLabels: {}}).namespaceLabels
 		manifests:     _manifests
 		staged:        _staged
 		resourceFiles: _secretProj.resourceFiles
@@ -482,6 +491,18 @@ import (
 		}
 	}
 
+	// Labels for the once-per-namespace Namespace object, merged from every app
+	// that declares `namespaceLabels` in that namespace. Two apps giving the
+	// same key different values is a unification conflict — deliberate: a
+	// namespace has one PodSecurity level, not two.
+	let _nsLabels = {
+		for k, a in _apps {
+			for lbl, v in a.nsLabels {
+				"\(a.namespace)": "\(lbl)": v
+			}
+		}
+	}
+
 	// The once-per-repository owner. Shared chart repositories (for example the
 	// app-template `bjw-s-labs`) are declared by many apps of one namespace;
 	// the lexicographically smallest declaring app owns the file
@@ -514,7 +535,16 @@ import (
 					files: {".mxc/flux/apps/\(a.namespace)/namespaces.yaml": [{
 						apiVersion: "v1"
 						kind:       "Namespace"
-						metadata: name: a.namespace
+						metadata: {
+							name: a.namespace
+							// Pre-unified with the empty shape: a namespace
+							// without labels has no key in _nsLabels, and
+							// selecting an absent optional field is a bottom.
+							let _lbls = (_nsLabels & {"\(a.namespace)": {}})["\(a.namespace)"]
+							if len(_lbls) > 0 {
+								labels: _lbls
+							}
+						}
 					}]}
 				}
 				for d in a.nsShared {

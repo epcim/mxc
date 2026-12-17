@@ -62,6 +62,17 @@ import (
 	// Node-level defaults for this app (AD-030); the app value wins
 	defaults?: #Defaults
 
+	// Labels for the NAMESPACE object the Flux adapter emits once per
+	// namespace (`.mxc/flux/apps/<ns>/namespaces.yaml`). Every app in the
+	// namespace may contribute; the same key with two values is a conflict.
+	// Use it for cluster-level settings that belong to the namespace, not to a
+	// workload — PodSecurity is the reason it exists:
+	//
+	//   namespaceLabels: {"pod-security.kubernetes.io/enforce": "privileged"}
+	//
+	// An adapter without Namespace ownership ignores this field.
+	namespaceLabels?: [string]: string
+
 	// Logical tags for stack/feature grouping and cascading
 	tags?: [...string]
 
