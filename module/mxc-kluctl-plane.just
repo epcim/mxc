@@ -149,8 +149,13 @@ _export *args="":
         # a chartless app must include a chartless adapter (no helm-chart.yml —
         # kluctl rejects an empty rendered helm-chart.yml as a chart with missing
         # required fields).
+        #
+        # A GIT-sourced chart has no chartName (kluctl forbids it on git repos),
+        # so the chartName test alone routes it to the chartless adapter and the
+        # chart silently never renders. `git.url` is the second chart witness.
+        set -l chart_witness (jq -r --arg a "$app" '(.apps[$a].helmChart.chartName // .apps[$a].helmChart.git.url // empty)' $idxjson)
         set -l adapter_dir "$rel_adapter"
-        if test (jq -r --arg a "$app" '.apps[$a].helmChart.chartName // empty' $idxjson | wc -c) -gt 0
+        if test (echo "$chart_witness" | wc -c) -gt 0
             set adapter_dir "$rel_adapter"
             set helm_adapter 1
         else

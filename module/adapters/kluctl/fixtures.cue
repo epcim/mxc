@@ -19,6 +19,30 @@ package kluctl
 
 	let _chart = [if _kluctlBlock.helmChart != _|_ {_kluctlBlock.helmChart}, {}][0]
 
+	// Git-sourced chart inputs: the block, its ref (string or object) and the
+	// normalized ref object handed to kluctl.
+	let _chartGit = [if _chart.git != _|_ {_chart.git}, {}][0]
+	let _chartGitRef = [
+		if (_chartGit.ref & string) != _|_ {_chartGit.ref},
+		"",
+	][0]
+	let _chartGitRefNorm = [
+		if (_chartGit.ref & string) != _|_ {
+			if _chartGitRef =~ "^[0-9a-f]{40}$" {
+				commit: _chartGitRef
+			}
+			if _chartGitRef !~ "^[0-9a-f]{40}$" && _chartGitRef =~ "^v?[0-9]+\\.[0-9]+\\.[0-9]+" {
+				tag: _chartGitRef
+			}
+			if _chartGitRef !~ "^[0-9a-f]{40}$" && _chartGitRef !~ "^v?[0-9]+\\.[0-9]+\\.[0-9]+" {
+				branch: _chartGitRef
+			}
+		},
+		// The object form is the escape hatch; pass it through untouched.
+		if (_chartGit.ref & string) == _|_ && _chartGit.ref != _|_ {_chartGit.ref},
+		{},
+	][0]
+
 	// App-template apps take the GENERIC helm path, not #KluctlExtension.
 	// The extension unifies `cluster: schema.#Cluster` (the full cluster
 	// schema) once per app, which is the AD-034 O(N²) memory blow: even the
@@ -35,7 +59,11 @@ package kluctl
 	// Generic fallback parameters for every application.
 	{
 		output: {
-			if _chart.chartName != _|_ {
+			// Chart coordinates are emitted when the app names a registry chart
+			// (chartName) OR a Git-sourced chart (git). A git block carries no
+			// chartName — kluctl forbids it — so the chartName test alone would
+			// silently drop a git chart from the deployment.
+			if _chart.chartName != _|_ || _chart.git != _|_ {
 				// `skipPrePull` must leave this plane as a real value. In
 				// #HelmChartSpec it is an OPTIONAL field with a default
 				// (`skipPrePull?: bool | *true`), and an optional field's
@@ -47,7 +75,30 @@ package kluctl
 				// No base dir for charts found". Non-optional here: the
 				// default materialises, and an app that really wants the
 				// pre-pull path still wins with an explicit false.
-				helmChart: _chart & {skipPrePull: *true | bool}
+				//
+				// The block is built EXPLICITLY (not `_chart & {...}`) because
+				// the ergonomic string ref must be REPLACED by its normalized
+				// object: unifying the output with the original `git.ref` string
+				// fails with "conflicting values \"v0.25.1\" and {tag?: ...}".
+				helmChart: {
+					for _k, _v in _chart if _k != "git" {
+						"\(_k)": _v
+					}
+					skipPrePull: *true | bool
+					if _chartGit.url != _|_ {
+						git: {
+							url: _chartGit.url
+							if _chartGit.subDir != _|_ {
+								subDir: _chartGit.subDir
+							}
+							// Ergonomic ref normalization (see #HelmChartSpec.git):
+							// a plain string is classified here, before the Jinja
+							// adapter writes helm-chart.yaml, because helm-chart.yml
+							// dumps the block verbatim and kluctl expects an object.
+							ref: _chartGitRefNorm
+						}
+					}
+				}
 			}
 			if S.spec.storage != _|_ {
 				volumes: {
