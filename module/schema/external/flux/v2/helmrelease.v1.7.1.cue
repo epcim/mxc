@@ -43,7 +43,6 @@ import "strings"
 			// (scope and select) objects.
 			// More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
 			labels?: [string]: string
-			...
 		}
 
 		// Spec holds the spec of the object generated for this HelmRelease.
@@ -63,7 +62,6 @@ import "strings"
 			certSecretRef?: {
 				// Name of the referent.
 				name?: string
-				...
 			}
 
 			// The name or path the Helm chart is available at in the SourceRef.
@@ -99,7 +97,6 @@ import "strings"
 				// When the operation is set to 'copy', the layer compressed content
 				// is persisted to storage as it is.
 				operation?: "extract" | "copy"
-				...
 			}
 
 			// The provider used for authentication, can be 'aws', 'azure', 'gcp' or 'generic'.
@@ -111,7 +108,6 @@ import "strings"
 			proxySecretRef?: {
 				// Name of the referent.
 				name?: string
-				...
 			}
 
 			// Determines what enables the creation of a new artifact. Valid values are
@@ -136,7 +132,6 @@ import "strings"
 
 				// Tag is the image tag to pull, defaults to latest.
 				tag?: string
-				...
 			}
 
 			// SecretRef contains the secret name containing the registry login
@@ -145,7 +140,6 @@ import "strings"
 			secretRef?: {
 				// Name of the referent.
 				name?: string
-				...
 			}
 
 			// ServiceAccountName is the name of the Kubernetes ServiceAccount used to authenticate
@@ -170,7 +164,6 @@ import "strings"
 
 				// Namespace of the referent.
 				namespace?: strings.MaxRunes(63) & strings.MinRunes(1)
-				...
 			}
 
 			// This flag tells the controller to suspend the reconciliation of this source.
@@ -207,7 +200,6 @@ import "strings"
 					// the identity subject in the Fulcio certificate. The pattern must
 					// be a valid Go regular expression.
 					subject?: string
-					...
 				}]
 
 				// Provider specifies the technology used to sign the OCI Artifact.
@@ -218,7 +210,6 @@ import "strings"
 				secretRef?: {
 					// Name of the referent.
 					name?: string
-					...
 				}
 
 				// TrustedRootSecretRef specifies the Kubernetes Secret containing a
@@ -228,17 +219,13 @@ import "strings"
 				trustedRootSecretRef?: {
 					// Name of the referent.
 					name?: string
-					...
 				}
-				...
 			}
 
 			// Version semver expression, ignored for charts from v1.GitRepository and
 			// v1beta2.Bucket sources. Defaults to latest when omitted i.e. to '*'.
 			version?: string
-			...
 		}
-		...
 	}
 
 	// ChartRef holds a reference to a source controller resource containing the
@@ -256,7 +243,6 @@ import "strings"
 		// Namespace of the referent, defaults to the namespace of the Kubernetes
 		// resource object that contains the reference.
 		namespace?: strings.MaxRunes(63) & strings.MinRunes(1)
-		...
 	}
 
 	// CommonMetadata specifies the common labels and annotations that are
@@ -268,7 +254,6 @@ import "strings"
 
 		// Labels to be added to the object's metadata.
 		labels?: [string]: string
-		...
 	}
 
 	// DependsOn may contain a DependencyReference slice with
@@ -288,7 +273,6 @@ import "strings"
 		// To make the CEL expression additive to the built-in readiness check,
 		// the feature gate `AdditiveCELDependencyCheck` must be set to `true`.
 		readyExpr?: string
-		...
 	}]
 
 	// DriftDetection holds the configuration for detecting and handling
@@ -340,16 +324,13 @@ import "strings"
 				// and/or selecting resources.
 				// https://github.com/kubernetes/community/blob/master/contributors/design-proposals/api-machinery/api-group.md
 				version?: string
-				...
 			}
-			...
 		}]
 
 		// Mode defines how differences should be handled between the Helm manifest
 		// and the manifest currently applied to the cluster.
 		// If not explicitly set, it defaults to DiffModeDisabled.
 		mode?: "enabled" | "warn" | "disabled"
-		...
 	}
 
 	// HealthCheckExprs is a list of healthcheck expressions for evaluating the
@@ -375,7 +356,6 @@ import "strings"
 
 		// Kind of the custom resource under evaluation.
 		kind?: string
-		...
 	}]
 
 	// Install holds the configuration for Helm install actions for this HelmRelease.
@@ -442,7 +422,6 @@ import "strings"
 			// bailing. Remediation, using an uninstall, is performed between each attempt.
 			// Defaults to '0', a negative integer equals to unlimited retries.
 			retries?: int
-			...
 		}
 
 		// Replace tells the Helm install action to re-use the 'ReleaseName', but only
@@ -470,14 +449,12 @@ import "strings"
 			// Can be used only when Name is set to RetryOnFailure.
 			// Defaults to '5m'.
 			retryInterval?: =~"^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$"
-			...
 		}
 
 		// Timeout is the time to wait for any individual Kubernetes operation (like
 		// Jobs for hooks) during the performance of a Helm install action. Defaults to
 		// 'HelmReleaseSpec.Timeout'.
 		timeout?: =~"^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$"
-		...
 	}
 
 	// Interval at which to reconcile the Helm release.
@@ -522,7 +499,6 @@ import "strings"
 		configMapRef?: {
 			// Name of the referent.
 			name?: string
-			...
 		}
 
 		// SecretRef holds an optional name of a secret that contains a key with
@@ -539,9 +515,7 @@ import "strings"
 
 			// Name of the Secret.
 			name?: string
-			...
 		}
-		...
 	}
 
 	// MaxHistory is the number of revisions saved by Helm for this HelmRelease.
@@ -589,7 +563,6 @@ import "strings"
 
 				// NewTag is the value used to replace the original tag.
 				newTag?: string
-				...
 			}]
 
 			// Strategic merge and JSON patches, defined as inline YAML objects,
@@ -634,13 +607,9 @@ import "strings"
 					// and/or selecting resources.
 					// https://github.com/kubernetes/community/blob/master/contributors/design-proposals/api-machinery/api-group.md
 					version?: string
-					...
 				}
-				...
 			}]
-			...
 		}
-		...
 	}]
 
 	// ReleaseName used for the Helm release. Defaults to a composition of
@@ -691,7 +660,6 @@ import "strings"
 		// Jobs for hooks) during the performance of a Helm rollback action. Defaults to
 		// 'HelmReleaseSpec.Timeout'.
 		timeout?: =~"^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$"
-		...
 	}
 
 	// The name of the Kubernetes service account to impersonate
@@ -723,7 +691,6 @@ import "strings"
 
 			// Name is the name of the test.
 			name?: strings.MaxRunes(253) & strings.MinRunes(1)
-			...
 		}]
 
 		// IgnoreFailures tells the controller to skip remediation when the Helm tests
@@ -734,7 +701,6 @@ import "strings"
 		// Timeout is the time to wait for any individual Kubernetes operation during
 		// the performance of a Helm test action. Defaults to 'HelmReleaseSpec.Timeout'.
 		timeout?: =~"^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$"
-		...
 	}
 
 	// Timeout is the time to wait for any individual Kubernetes operation (like Jobs
@@ -762,7 +728,6 @@ import "strings"
 		// Jobs for hooks) during the performance of a Helm uninstall action. Defaults
 		// to 'HelmReleaseSpec.Timeout'.
 		timeout?: =~"^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$"
-		...
 	}
 
 	// Upgrade holds the configuration for Helm upgrade actions for this HelmRelease.
@@ -849,7 +814,6 @@ import "strings"
 
 			// Strategy to use for failure remediation. Defaults to 'rollback'.
 			strategy?: "rollback" | "uninstall"
-			...
 		}
 
 		// ServerSideApply enables server-side apply for resources during upgrade.
@@ -869,14 +833,12 @@ import "strings"
 			// Can be used only when Name is set to RetryOnFailure.
 			// Defaults to '5m'.
 			retryInterval?: =~"^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$"
-			...
 		}
 
 		// Timeout is the time to wait for any individual Kubernetes operation (like
 		// Jobs for hooks) during the performance of a Helm upgrade action. Defaults to
 		// 'HelmReleaseSpec.Timeout'.
 		timeout?: =~"^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$"
-		...
 	}
 
 	// Values holds the values for this Helm release.
@@ -915,7 +877,6 @@ import "strings"
 		// ValuesKey is the data key where the values.yaml or a specific value can be
 		// found at. Defaults to 'values.yaml'.
 		valuesKey?: strings.MaxRunes(253) & =~"^[\\-._a-zA-Z0-9]+$"
-		...
 	}]
 
 	// WaitStrategy defines Helm's wait strategy for waiting for applied
@@ -928,7 +889,5 @@ import "strings"
 		// Defaults to 'poller', or to 'legacy' when UseHelm3Defaults feature
 		// gate is enabled.
 		name?: "poller" | "legacy"
-		...
 	}
-	...
 }

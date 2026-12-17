@@ -19,14 +19,22 @@ package schemas
 	path:     string
 	artifact: string
 
-	// Where a CUE type lands, when this artifact produces one. Omitted for a
-	// fetched-only entry.
+	// Where a CUE type lands, when this artifact produces one. Two homes,
+	// decided by WHO consumes the type:
 	//
-	// `path` is relative to module/schema/external and carries the upstream
-	// API version, so a major bump is a new package and a visible change at
-	// every import site. The artifact version stays in the filename, so the
-	// generating release is visible next to the API version.
+	//  - module/schema/external: types the MXC ADAPTERS import (kustomize,
+	//    flux). Path is relative to module/schema/ and carries the upstream
+	//    API version, so a major bump is a new package and a visible change at
+	//    every import site.
+	//  - `local.path`: types ONE APP PACKAGE imports. Path is GIT_ROOT
+	//    relative and ends inside that package's schema/ subdir — the schema
+	//    travels with the app package (AD-040: a package is the publish
+	//    unit), so the package is independent of the mxc module's tree.
 	cue?: {
+		package: string
+		path:    string
+	}
+	local?: {
 		package: string
 		path:    string
 	}
@@ -81,6 +89,51 @@ catalog: [...#Source] & [
 		cue: {
 			package: "v1beta1"
 			path:    "kustomize/v1beta1"
+		}
+	},
+	// ----- CloudNativePG (AD-060) -------------------------------------------
+	// One operator release, three artifacts: the chart's values schema (the
+	// operator app) and the two CRDs whose documents the model renders
+	// (Cluster, Database). Tag prefixes differ per upstream repo — the chart
+	// lives in cloudnative-pg/charts and is tagged `cloudnative-pg-v<chart>`,
+	// the operator in cloudnative-pg/cloudnative-pg tagged `v<operator>`.
+	// Both pinned to the versions mxc.app/apealive/cnpg deploys.
+	{
+		type:     "json-schema"
+		name:     "cnpg-values"
+		repo:     "cloudnative-pg/charts"
+		ref:      "cloudnative-pg-v0.27.0"
+		path:     "charts/cloudnative-pg/values.schema.json"
+		artifact: "cnpg-values"
+		// Package-local (AD-040): only the cnpg app package imports its
+		// chart values type; the schema travels with the package.
+		local: {
+			package: "cloudnative_pg"
+			path:    "mxc-clusters/home/mxc.app/apealive/cnpg/schema/helm/cloudnative_pg"
+		}
+	},
+	{
+		type:     "crd"
+		name:     "cnpg-cluster"
+		repo:     "cloudnative-pg/cloudnative-pg"
+		ref:      "v1.31.0"
+		path:     "config/crd/bases/postgresql.cnpg.io_clusters.yaml"
+		artifact: "cnpg-cluster"
+		local: {
+			package: "v1"
+			path:    "mxc-clusters/home/mxc.app/apealive/cnpg/schema/postgresql.cnpg.io/v1"
+		}
+	},
+	{
+		type:     "crd"
+		name:     "cnpg-database"
+		repo:     "cloudnative-pg/cloudnative-pg"
+		ref:      "v1.31.0"
+		path:     "config/crd/bases/postgresql.cnpg.io_databases.yaml"
+		artifact: "cnpg-database"
+		local: {
+			package: "v1"
+			path:    "mxc-clusters/home/mxc.app/apealive/cnpg/schema/postgresql.cnpg.io/v1"
 		}
 	},
 ]
