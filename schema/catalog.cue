@@ -102,6 +102,10 @@ catalog: [...#Source] & [
 		type:     "json-schema"
 		name:     "cnpg-values"
 		repo:     "cloudnative-pg/charts"
+		// Values schema stays at 0.27.0: the 0.30.0 schema converts to union-typed
+		// fields that crash the Flux adapter (list.Concat nil deref, CUE 0.17).
+		// The CHART pin lives in the app package (0.30.0); this schema is a typo
+		// gate for the keys we set, which are identical in both releases.
 		ref:      "cloudnative-pg-v0.27.0"
 		path:     "charts/cloudnative-pg/values.schema.json"
 		artifact: "cnpg-values"

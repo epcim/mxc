@@ -354,6 +354,16 @@ import (
 	// The files this adapter stores for the deployer. Paths are relative to
 	// the CLUSTER ROOT; MXC writes them verbatim. The adapter also configures
 	// the controller (Flux Kustomization `spec.path`) to read the payload here.
+	// Remote resources: a charted app's directory holds exactly one generated
+	// file (`<app>.yaml`), so the only resource a `kustomize.resources` entry can
+	// name there is a remote base — an operator's CRD bundle, for example.
+	// kustomize-controller fetches it at build (remote bases are enabled; the
+	// helm-controller `crds` policy and a vendored file are the alternatives,
+	// and neither fits a chart that ships no CRDs). Local paths are skipped:
+	// they are the kluctl-era convention (`helm-rendered.yaml`, `overlays/*.yml`)
+	// and belong to the chart-less plane's `manifests/kustomization.yaml`.
+	let _remoteKustResources = [for r in _kustResources if strings.HasPrefix(r, "http") {r}]
+
 	let _perAppKustomization = {
 		apiVersion: "kustomize.config.k8s.io/v1beta1"
 		kind:       "Kustomization"
@@ -367,7 +377,7 @@ import (
 		// directory can be empty (traefik: values only). Listing a file the adapter
 		// no longer emits leaves a stale manifest in the root build.
 		if !_staged {
-			resources: ["\(S.spec.appName).yaml"]
+			resources: list.Concat([["\(S.spec.appName).yaml"], _remoteKustResources])
 		}
 		// A staged app has no payload file, but the directory is still indexed by
 		// the apps aggregator. An EMPTY kustomization.yaml makes `kustomize build`

@@ -76,6 +76,17 @@ fluxChartCluster: mxc.#Cluster & {
 				namespace:    "kube-system"
 			}
 			values: deployment: replicas: 3
+			// A charted app can reference a remote base (an operator's CRD
+			// bundle). A local path is the kluctl-era convention and must be
+			// filtered out: the per-app directory holds no such file, and a
+			// missing resource fails the whole root build.
+			kustomize: {
+				namespace: "kube-system"
+				resources: [
+					"https://example.invalid/crds.yaml",
+					"helm-rendered.yaml",
+				]
+			}
 		}
 
 		// #AppIdentity.kustomize.images is engine-neutral: Kluctl applies it in the
@@ -152,6 +163,15 @@ assert: {
 	upstreamChart:           _specs["kube-system/upstream"].chart.spec.chart & "traefik"
 	upstreamVersion:         _specs["kube-system/upstream"].chart.spec.version & "34.2.0"
 	upstreamValues:          _specs["kube-system/upstream"].values & {deployment: replicas: 3}
+
+	// A charted app's directory holds exactly one generated file, so only a
+	// remote base from `kustomize.resources` is expressible there: the URL is
+	// emitted verbatim (kustomize-controller fetches it at build) and the local
+	// path is dropped (no such file exists in the payload directory).
+	upstreamKustResources: _apps["kube-system/upstream"].files[".mxc/flux/apps/kube-system/upstream/kustomization.yaml"][0].resources & [
+		"upstream.yaml",
+		"https://example.invalid/crds.yaml",
+	]
 
 	pinnedChart:   _specs["pinned/pinned"].chart.spec.chart & "app-template"
 	pinnedImage:   _specs["pinned/pinned"].values.controllers.main.containers.main.image.repository & "ghcr.io/example/pinned"
