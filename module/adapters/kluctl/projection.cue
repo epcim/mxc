@@ -58,11 +58,21 @@ import (
 				// Chartless apps (no kluctl.helmChart) get no phantom
 				// helm-rendered.yaml: their kustomization lists only the
 				// overlay resources below (for example overlays/pvc.yaml).
+				//
+				// A GIT-sourced chart has no chartName, but kluctl still renders
+				// it into helm-rendered.yaml and REFUSES to proceed unless the
+				// kustomization lists that file:
+				//   "kustomization.yaml does not include the rendered helm chart:
+				//    helm-rendered.yaml"  (measured 2026-12-18 on cognis)
+				// So chartName OR git.url is the chart witness — the same pair the
+				// plane recipe uses to pick the helm adapter.
 				let _kluctlBlock = [if S.spec.kluctl != _|_ {S.spec.kluctl}, {}][0]
 				let _chart = [if _kluctlBlock.helmChart != _|_ {_kluctlBlock.helmChart}, {}][0]
+				let _git = [if _chart.git != _|_ {_chart.git}, {}][0]
+				let _hasChart = _chart.chartName != _|_ || _git.url != _|_
 				let defaultResources = [
 					if S.spec.kustomize.resources != _|_ {S.spec.kustomize.resources},
-					[if _chart.chartName != _|_ {"helm-rendered.yaml"}],
+					[if _hasChart {"helm-rendered.yaml"}],
 				][0]
 
 				resources: list.Concat([
