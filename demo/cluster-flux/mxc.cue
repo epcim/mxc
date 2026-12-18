@@ -25,6 +25,22 @@ cluster: mxc.#Cluster & {
 			secrets: {
 				provider: "secrets"
 			}
+			// Cluster-wide kustomize default (AD-030 merge chain, 2026-12-18).
+			// Every app rendered by the Flux adapter receives this patch; a
+			// store name that is split-horizon is pinned once here instead of in
+			// each app instance. `patches` APPENDS, so an app's own patch does
+			// not replace it — see check.cue.
+			kustomize: patches: [{
+				target: labelSelector: "demo.example/cluster-wide=true"
+				patch: """
+					- op: add
+					  path: /spec/template/spec/hostAliases
+					  value:
+					    - ip: 172.31.22.10
+					      hostnames:
+					        - s3r.example.invalid
+					"""
+			}]
 		}
 	}
 	network: {

@@ -44,6 +44,17 @@ cluster: apps: {
 		whoami: mxc.#App & {
 			appName: "whoami"
 			kustomize: namespace: "default"
+			// An APP-owned patch. It must APPEND after the cluster default
+			// (`defaults.k8s.kustomize.patches`), never replace it: that is the
+			// `appendPaths: ["k8s.kustomize.patches"]` rule in the adapter.
+			kustomize: patches: [{
+				target: labelSelector: "demo.example/app-owned=true"
+				patch: """
+					- op: add
+					  path: /metadata/annotations/demo.example~1app-patch
+					  value: "true"
+					"""
+			}]
 			flux: helmChart: {
 				repo:         "https://stefanprodan.github.io/podinfo"
 				chartName:    "podinfo"

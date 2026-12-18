@@ -91,7 +91,22 @@ import (
 		"appendPaths": []
 	}).out
 
-	let _kust = #KustomizeDefaults & (S.spec & {kustomize: {}}).kustomize
+	// AD-030 merge chain for the kustomize inputs: the APP block wins, then the
+	// cluster's `defaults.k8s.kustomize`, then the adapter default. `patches`
+	// APPENDS, so a cluster-wide patch (a host pin, a shared label) survives an
+	// app that declares its own — the list-replace trap this domain rules out.
+	// Before this merge, `defaults.k8s.kustomize` was typed but never read.
+	let _appKust = (S.spec & {kustomize: {}}).kustomize
+	let _nodeKust = (_nodeDefaults & {k8s: kustomize: {}}).k8s.kustomize
+	let _kust = (schema.#MergeDomain & {
+		"maps": [
+			[if len(_appKust) > 0 {_appKust}, {}][0],
+			[if len(_nodeKust) > 0 {_nodeKust}, {}][0],
+			#KustomizeDefaults,
+		]
+		"domain":      "k8s.kustomize"
+		"appendPaths": ["k8s.kustomize.patches"]
+	}).out
 
 	// Secrets dispatch (AD-025): #AppIdentity.secrets bindings are processed by the
 	// secrets adapters; this adapter only composes their output. The dispatch

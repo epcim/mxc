@@ -1,7 +1,11 @@
 // vim: set ts=2 sw=2 et :
 package mxc
 
-import "github.com/epcim/mxc/schema"
+import (
+	"strings"
+
+	"github.com/epcim/mxc/schema"
+)
 
 // The gate is `cue vet`. Every expectation is a CUE value: `actual & expected`
 // fails when the value differs, and selecting a missing field fails the vet.
@@ -49,7 +53,12 @@ assert: {
 
 	// Every file path is declared by the adapter, relative to the cluster root.
 	rawAppFile: _raw.files[".mxc/flux/apps/metallb-demo/metallb-demo/metallb-demo.yaml"] & _raw.manifests
-	rawAppKust: _raw.files[".mxc/flux/apps/metallb-demo/metallb-demo/kustomization.yaml"][0].resources & ["metallb-demo.yaml"]
+	// The adapter puts REMOTE bases in the app kustomization (kustomize-controller
+	// fetches them at build) and keeps local paths in the payload. The assertion
+	// previously expected only the app file, which drifted when remote bases were
+	// added in the adapter (measured 2026-12-18 while wiring the cluster-level
+	// kustomize default).
+	rawAppKust: _raw.files[".mxc/flux/apps/metallb-demo/metallb-demo/kustomization.yaml"][0].resources & ["metallb-demo.yaml", "https://example.invalid/metallb-native.yaml"]
 	rawPayloadKust: _raw.files[".mxc/flux/apps/metallb-demo/metallb-demo/manifests/kustomization.yaml"][0].resources & ["overlays.yaml", "https://example.invalid/metallb-native.yaml"]
 
 	// The payload overlay is a real document, not a string blob.
@@ -57,6 +66,20 @@ assert: {
 
 	// A charted app still gets its per-app kustomization and app file.
 	chartedAppKust: _charted.files[".mxc/flux/apps/default/whoami/kustomization.yaml"][0].resources & ["whoami.yaml"]
+
+	// Cluster-level kustomize default (AD-030 merge chain, 2026-12-18). Two
+	// patches reach the renderer: the cluster default FIRST, the app's own
+	// SECOND. The order and the count together prove `appendPaths` works — a
+	// list-replace regression drops one of them or flips the order.
+	chartedPatchCount: len(_charted.manifests[0].spec.postRenderers[0].kustomize.patches) & 2
+	chartedPatchCluster: strings.Contains(
+		_charted.manifests[0].spec.postRenderers[0].kustomize.patches[0].patch,
+		"s3r.example.invalid",
+	) & true
+	chartedPatchApp: strings.Contains(
+		_charted.manifests[0].spec.postRenderers[0].kustomize.patches[1].patch,
+		"demo.example~1app-patch",
+	) & true
 
 	// Once-per-namespace Namespace (kustomize build safety): no app payload
 	// embeds a Namespace; each namespace's single namespaces.yaml file is
