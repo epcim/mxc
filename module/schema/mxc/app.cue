@@ -76,6 +76,28 @@ import (
 	// Logical tags for stack/feature grouping and cascading
 	tags?: [...string]
 
+	// Monitoring contract (AD-068 amendment): whether this workload's Ingress is
+	// monitored by `uptime-kuma-operator`, and which HTTP status codes count as
+	// healthy. The Flux adapter turns this into a HelmRelease postRenderer that
+	// patches ONLY `kind: Ingress` — an annotation scheme, not a monitor list, so
+	// the operator stays the single writer of monitors.
+	//
+	// Defaults are the useful ones: monitored, and `200-399,401` passes success,
+	// redirects (the Auth0 gate answers 302 to browsers, homarr 307 to its login
+	// page) and 401 (the gate answering a client that does not ask for HTML),
+	// while any 5xx still fails.
+	//
+	//   monitoring: enabled: false          # e.g. a redirect-only host
+	//   monitoring: acceptedStatusCodes: "200"   # an app that must answer 200
+	//
+	// kluctl-owned apps get nothing from this: `postRenderers` is a Flux feature.
+	// Their Ingress annotation belongs in the chart values (the Cilium case).
+	monitoring?: {
+		enabled:              *true | bool
+		acceptedStatusCodes?: *"200-399,401" | string
+		interval?:            int
+	}
+
 	// AD-028 engine block: kluctl-specific parameters. Chart coordinates live
 	// under `kluctl.helmChart`; there is no neutral chart key (AD-041/AD-042).
 	kluctl?: {

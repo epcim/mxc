@@ -129,7 +129,28 @@ import (
 		namespace: _ns
 		secrets:   _secretSpec
 	}).output
-	let _allPatches = list.Concat([_kust.patches, _secretProj.patches])
+	let _allPatches = list.Concat([_kust.patches, _secretProj.patches, _monitoringPatches])
+
+	// Monitoring contract → a postRenderer patch on INGRESS OBJECTS ONLY.
+	// Strategic-merge, not JSON6902 `add`: `add` on /metadata/annotations fails
+	// when the chart rendered no annotations map, while a merge patch always
+	// lands and keeps the chart's own keys.
+	let _monitoring = [if S.spec.monitoring != _|_ {S.spec.monitoring}, {}][0]
+	let _monEnabled = (_monitoring & {enabled: *true | bool}).enabled
+	let _monCodes = (_monitoring & {acceptedStatusCodes: *"200-399,401" | string}).acceptedStatusCodes
+	let _monitoringPatches = [{
+		if _monEnabled {
+			target: kind: "Ingress"
+			patch: {
+				apiVersion: "networking.k8s.io/v1"
+				kind:       "Ingress"
+				metadata: annotations: {
+					"uptime-kuma.io/enabled":                    "true"
+					"http.uptime-kuma.io/accepted-statuscodes": _monCodes
+				}
+			}
+		}
+	}]
 
 	let _specOverlays = [
 		if S.spec.overlays != _|_ {S.spec.overlays},
