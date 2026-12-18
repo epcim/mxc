@@ -350,6 +350,30 @@ run-kluctl dest=TARGET *args="":
     # No -t: a cluster model has exactly one target (.mxc/kluctl/.kluctl.yml), and
     # kluctl selects it on its own. Passing a name only created a second way to be
     # wrong (model path vs target name).
+    #
+    # PRE-FLIGHT: kluctl renders a helmChart (git-sourced included) into
+    # helm-rendered.yaml and ABORTS mid-render when the kustomization does not
+    # list it. That payload shape is produced by the EXPORT, and an export run
+    # with a stale vendored adapter (cue.mod/pkg is untracked) silently drops the
+    # entry — leaving a committed-looking tree that cannot deploy. Fail here with
+    # the fix, instead of inside kluctl's render phase.
+    set -l vars_file "$DEST/.mxc/kluctl/vars.yml"
+    if test -f "$vars_file"
+        set -l bad
+        for app in (yq -r '.apps | to_entries[] | select(.value.helmChart != null and .value.helmChart != {}) | .key' "$vars_file")
+            set -l res (yq -r --arg a "$app" '(.apps[$a].kustomize.resources // []) | join(",")' "$vars_file")
+            if not string match -q -- '*helm-rendered.yaml*' "$res"
+                set -a bad $app
+            end
+        end
+        if test (count $bad) -gt 0
+            echo "✗ kluctl payload is STALE for: $bad" >&2
+            echo "  The kustomization of a charted app does not list helm-rendered.yaml," >&2
+            echo "  which means it was exported by an outdated adapter. Fix:" >&2
+            echo "    just mxc::vendir-sync -d $DEST && just mxc::export --adapters kluctl -d $DEST" >&2
+            exit 1
+        end
+    end
     set -l command_args kluctl deploy --replace-on-error --render-output-dir {{ BUILD_DIR }} $kluctl_args
     if set -q DEBUG; and test "$DEBUG" = "1"
         echo "▶ Running: "(string join ' ' -- (string escape -- $command_args))
