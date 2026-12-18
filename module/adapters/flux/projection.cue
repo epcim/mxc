@@ -129,7 +129,7 @@ import (
 		namespace: _ns
 		secrets:   _secretSpec
 	}).output
-	let _allPatches = list.Concat([_kust.patches, _secretProj.patches, _monitoringPatches])
+	let _allPatches = list.Concat([_kust.patches, _secretProj.patches])
 
 	// Monitoring contract → a postRenderer patch on INGRESS OBJECTS ONLY.
 	// Strategic-merge, not JSON6902 `add`: `add` on /metadata/annotations fails
@@ -138,18 +138,19 @@ import (
 	let _monitoring = [if S.spec.monitoring != _|_ {S.spec.monitoring}, {}][0]
 	let _monEnabled = (_monitoring & {enabled: *true | bool}).enabled
 	let _monCodes = (_monitoring & {acceptedStatusCodes: *"200-399,401" | string}).acceptedStatusCodes
+	// The Flux CRD types `postRenderers[].kustomize.patches[].patch` as a STRING
+	// (the pinned HelmRelease schema rejects a struct here), so the patch is
+	// inlined as strategic-merge YAML text.
 	let _monitoringPatches = [{
-		if _monEnabled {
-			target: kind: "Ingress"
-			patch: {
-				apiVersion: "networking.k8s.io/v1"
-				kind:       "Ingress"
-				metadata: annotations: {
-					"uptime-kuma.io/enabled":                    "true"
-					"http.uptime-kuma.io/accepted-statuscodes": _monCodes
-				}
-			}
-		}
+		target: kind: "Ingress"
+		patch: """
+			apiVersion: networking.k8s.io/v1
+			kind: Ingress
+			metadata:
+			  annotations:
+			    uptime-kuma.io/enabled: "true"
+			    http.uptime-kuma.io/accepted-statuscodes: "\(_monCodes)"
+			"""
 	}]
 
 	let _specOverlays = [
@@ -265,14 +266,21 @@ import (
 					// The Kustomize TRANSFORMER half of #AppIdentity.kustomize is the
 					// Flux post-renderer: patches and images. Kluctl gets the
 					// same fields through the kustomization.yml it applies
-					// itself, so an app writes them once.
-					if len(_allPatches) > 0 || len(_kust.images) > 0 {
-						postRenderers: [{
-							kustomize: {
-								if len(_allPatches) > 0 {patches: _allPatches}
-								if len(_kust.images) > 0 {images: _kust.images}
-							}
-						}]
+					// itself, so an app writes them once. The monitoring patch is a
+					// SECOND renderer entry: keeping it out of _allPatches leaves the
+					// chart-less payload path untouched.
+					if len(_allPatches) > 0 || len(_kust.images) > 0 || _monEnabled {
+						postRenderers: [
+							if len(_allPatches) > 0 || len(_kust.images) > 0 {{
+								kustomize: {
+									if len(_allPatches) > 0 {patches: _allPatches}
+									if len(_kust.images) > 0 {images: _kust.images}
+								}
+							}},
+							if _monEnabled {{
+								kustomize: patches: _monitoringPatches
+							}},
+						]
 					}
 				}
 			}]
