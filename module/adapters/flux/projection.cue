@@ -138,19 +138,23 @@ import (
 	let _monitoring = [if S.spec.monitoring != _|_ {S.spec.monitoring}, {}][0]
 	let _monEnabled = (_monitoring & {enabled: *true | bool}).enabled
 	let _monCodes = (_monitoring & {acceptedStatusCodes: *"200-399,401" | string}).acceptedStatusCodes
-	// The Flux CRD types `postRenderers[].kustomize.patches[].patch` as a STRING
-	// (the pinned HelmRelease schema rejects a struct here), so the patch is
-	// inlined as strategic-merge YAML text.
+	// The Flux CRD types `postRenderers[].kustomize.patches[].patch` as a STRING.
+	// JSON6902 (an op list), NOT a strategic-merge object: an SM patch is matched
+	// by `metadata.name`, and a chart-generated Ingress name is unknown to the
+	// model, so `target: {kind: Ingress}` + SM fails with
+	//   unable to parse SM or JSON patch
+	// (measured with kubectl kustomize). The op list applies to EVERY matching
+	// object and creates the annotations map when the chart rendered none.
 	let _monitoringPatches = [{
 		target: kind: "Ingress"
 		patch: """
-			apiVersion: networking.k8s.io/v1
-			kind: Ingress
-			metadata:
-			  annotations:
-			    uptime-kuma.io/enabled: "true"
-			    http.uptime-kuma.io/accepted-statuscodes: "\(_monCodes)"
-			"""
+			- op: add
+			  path: /metadata/annotations/uptime-kuma.io~1enabled
+			  value: "true"
+			- op: add
+			  path: /metadata/annotations/http.uptime-kuma.io~1accepted-statuscodes
+			  value: "\(_monCodes)"
+			""" + "\n"
 	}]
 
 	let _specOverlays = [
