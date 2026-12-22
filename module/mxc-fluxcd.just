@@ -261,6 +261,48 @@ reconcile:
 reconcile-object kind ns="flux-system":
     kubectl -n {{ns}} annotate {{kind}} reconcile.fluxcd.io/requestedAt="$(date -u +%Y-%m-%dT%H:%M:%SZ)" --overwrite
 
+# Patch one object's spec fields with a JSON patch (break-glass helper).
+# Usage: just mxc::flux::patch <kind>/<name> <namespace> <spec.path>=<value>...
+#   just mxc::flux::patch kustomization/flux-system flux-system spec.suspend=true
+#   just mxc::flux::patch helmrelease/forgejo gitops \
+#     spec.values.gitea.config.database=null
+# Dots in the path become JSON-pointer slashes. Value `null` removes the
+# path; true/false and integers become JSON literals, everything else is a
+# string. See mxc-clusters/home/docs/BREAK_GLASS.md for the full runbook.
+[group('flux')]
+[no-cd]
+patch kind ns +kv="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ "$#" -lt 3 ]; then
+        echo "usage: just mxc::flux::patch <kind>/<name> <namespace> <spec.path>=<value>..." >&2
+        exit 2
+    fi
+    kind="$1"; ns="$2"; shift 2
+    patch="[]"
+    for item in "$@"; do
+        [ -z "$item" ] && continue
+        key="${item%%=*}"
+        raw="${item#*=}"
+        if [ "$key" = "$item" ]; then
+            echo "not a path=value pair: $item" >&2
+            exit 2
+        fi
+        path="/${key//./\/}"
+        case "$raw" in
+            null)      entry="$(jq -cn --arg path "$path" '{op: "remove", path: $path}')" ;;
+            true|false) entry="$(jq -cn --arg path "$path" --arg raw "$raw" '{op: "add", path: $path, value: ($raw == "true")}')" ;;
+            *)
+                if [[ "$raw" =~ ^-?[0-9]+$ ]]; then
+                    entry="$(jq -cn --arg path "$path" --argjson raw "$raw" '{op: "add", path: $path, value: $raw}')"
+                else
+                    entry="$(jq -cn --arg path "$path" --arg raw "$raw" '{op: "add", path: $path, value: $raw}')"
+                fi ;;
+        esac
+        patch="$(jq -cn --argjson acc "$patch" --argjson entry "$entry" '$acc + [$entry]')"
+    done
+    kubectl -n "$ns" patch "$kind" --type=json -p "$patch"
+
 # Initialize Flux in cluster: Apply root Flux components and sync CRDs via SSA
 # Usage: just mxc::flux::init [-d <cluster>]
 # MXC_VERBOSE=1 shows the per-object kubectl lines.
