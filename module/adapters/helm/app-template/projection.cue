@@ -50,6 +50,11 @@ import (
 					image: {
 						repository: _image.repository
 						if _image.tag != _|_ {tag: _image.tag}
+						// `#ImageSpec.pullPolicy` was declared but never
+						// projected, so an instance could set it and see the
+						// chart default silently. A mutable tag (`latest`)
+						// cannot roll a new build without it.
+						if _image.pullPolicy != _|_ {pullPolicy: _image.pullPolicy}
 					}
 				}
 				if len(_ports) > 0 {
